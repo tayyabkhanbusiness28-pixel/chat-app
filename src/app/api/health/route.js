@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connection } from 'next/server';
-import { connectDB, describeDatabaseError } from '@/lib/db';
+import { connectDB, describeDatabaseError, getConfiguredMongoUri } from '@/lib/db';
 
 export async function GET() {
   await connection();
@@ -19,7 +19,7 @@ export async function GET() {
       ok: dbConnected,
       dbConnected,
       envConfigured: {
-        mongodbUri: Boolean(process.env.MONGODB_URI),
+        mongodbUri: Boolean(getConfiguredMongoUri()),
         jwtSecret: Boolean(process.env.JWT_SECRET),
         cloudinary: Boolean(
           process.env.CLOUDINARY_CLOUD_NAME &&

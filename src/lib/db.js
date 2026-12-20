@@ -8,6 +8,21 @@ function sanitizeMongoUri(raw) {
   return raw.trim().replace(/^["']|["']$/g, '');
 }
 
+export function getConfiguredMongoUri() {
+  const candidates = [
+    process.env.MONGODB_URI,
+    process.env.MONGO_URI,
+    process.env.MONGODB_URL,
+    process.env.MONGO_URL,
+    process.env.DATABASE_URL,
+  ];
+  for (const item of candidates) {
+    const cleaned = sanitizeMongoUri(item);
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
 export function isDatabaseError(err) {
   const msg = String(err?.message || '').toLowerCase();
   const name = String(err?.name || '');
@@ -50,7 +65,7 @@ export async function connectDB() {
     return cached.conn;
   }
 
-  const envUri = sanitizeMongoUri(process.env.MONGODB_URI || '');
+  const envUri = getConfiguredMongoUri();
   const uri = envUri || (process.env.NODE_ENV !== 'production' ? 'mongodb://127.0.0.1:27017/chatwave' : '');
   if (!uri) {
     throw new Error('MONGODB_URI environment variable is not configured.');
