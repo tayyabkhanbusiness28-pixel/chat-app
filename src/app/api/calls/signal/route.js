@@ -6,6 +6,7 @@ import Call from '@/models/Call';
 import CallSignal from '@/models/CallSignal';
 import Notification from '@/models/Notification';
 import { createAndPersistMessage, ensureParticipant } from '@/services/chatService';
+import { syncCallToHistory } from '@/services/callHistoryService';
 import { isValidObjectId } from '@/lib/utils';
 
 function formatDurationText(ms) {
@@ -105,6 +106,7 @@ export async function POST(request) {
             startedAt: new Date(),
             endedAt: new Date(),
           });
+          await syncCallToHistory(missed).catch(() => {});
           return NextResponse.json({
             ok: false,
             busy: true,
@@ -124,6 +126,7 @@ export async function POST(request) {
         callStatus: 'initiated',
         startedAt: new Date(),
       });
+      await syncCallToHistory(dbCall).catch(() => {});
       const callId = String(dbCall._id);
 
       await CallSignal.insertMany(
@@ -163,6 +166,7 @@ export async function POST(request) {
     if (event === 'call:ringing') {
       call.callStatus = 'ringing';
       await call.save();
+      await syncCallToHistory(call).catch(() => {});
       await CallSignal.create({
         callId,
         conversationId,
@@ -178,6 +182,7 @@ export async function POST(request) {
       call.callStatus = 'connected';
       call.answeredAt = call.answeredAt || new Date();
       await call.save();
+      await syncCallToHistory(call).catch(() => {});
       await CallSignal.create({
         callId,
         conversationId,
@@ -200,6 +205,7 @@ export async function POST(request) {
       call.missedCall = isBusy;
       call.endedAt = new Date();
       await call.save();
+      await syncCallToHistory(call).catch(() => {});
 
       await CallSignal.insertMany(
         recipients.map((pid) => ({
@@ -234,6 +240,7 @@ export async function POST(request) {
       call.missedCall = true;
       call.endedAt = new Date();
       await call.save();
+      await syncCallToHistory(call).catch(() => {});
 
       await CallSignal.insertMany(
         recipients.map((pid) => ({
@@ -282,6 +289,7 @@ export async function POST(request) {
       call.endedAt = new Date();
       call.duration = durationSec;
       await call.save();
+      await syncCallToHistory(call).catch(() => {});
 
       await CallSignal.insertMany(
         recipients.map((pid) => ({

@@ -12,6 +12,10 @@ import {
   ensureParticipant,
   markConversationRead,
 } from '../services/chatService.js';
+import {
+  syncCallToHistory,
+  updateCallLifecycle,
+} from '../services/callHistoryService.js';
 
 const activeSocketsByUser = globalThis.__chatwaveSockets || new Map();
 globalThis.__chatwaveSockets = activeSocketsByUser;
@@ -233,12 +237,15 @@ export function initSocketServer(httpServer) {
           startedAt: new Date(),
         });
         const callId = String(dbCall._id);
+        await syncCallToHistory(dbCall).catch(() => {});
 
         // If 1-to-1 receiver is already in an active call -> busy
         if (receiverId && isUserBusy(receiverId)) {
-          await Call.findByIdAndUpdate(callId, {
-            $set: { callStatus: 'busy', missedCall: true, endedAt: new Date() },
-          });
+          await updateCallLifecycle(callId, {
+            callStatus: 'busy',
+            missedCall: true,
+            endedAt: new Date(),
+          }).catch(() => {});
           await Notification.create({
             recipient: receiverId,
             sender: userId,
@@ -288,7 +295,7 @@ export function initSocketServer(httpServer) {
       if (!call || call.conversationId !== String(conversationId)) return;
       if (!call.participants.includes(userId)) return;
 
-      await Call.findByIdAndUpdate(callId, { $set: { callStatus: 'ringing' } }).catch(() => {});
+      await updateCallLifecycle(callId, { callStatus: 'ringing' }).catch(() => {});
       io.to(`user:${call.callerId}`).emit('call:ringing', {
         callId,
         conversationId: call.conversationId,
@@ -304,8 +311,9 @@ export function initSocketServer(httpServer) {
       call.acceptedAt = call.acceptedAt || Date.now();
       if (!call.activeParticipants.includes(userId)) call.activeParticipants.push(userId);
 
-      await Call.findByIdAndUpdate(callId, {
-        $set: { callStatus: 'connected', answeredAt: new Date(call.acceptedAt) },
+      await updateCallLifecycle(callId, {
+        callStatus: 'connected',
+        answeredAt: new Date(call.acceptedAt),
       }).catch(() => {});
 
       io.to(`user:${call.callerId}`).emit('call:accept', {
@@ -324,12 +332,10 @@ export function initSocketServer(httpServer) {
       activeCalls.delete(callId);
       const isBusy = reason === 'busy';
 
-      await Call.findByIdAndUpdate(callId, {
-        $set: {
-          callStatus: isBusy ? 'busy' : 'rejected',
-          missedCall: isBusy,
-          endedAt: new Date(),
-        },
+      await updateCallLifecycle(callId, {
+        callStatus: isBusy ? 'busy' : 'rejected',
+        missedCall: isBusy,
+        endedAt: new Date(),
       }).catch(() => {});
 
       for (const pid of call.participants) {
@@ -361,8 +367,10 @@ export function initSocketServer(httpServer) {
       if (!call.participants.includes(userId)) return;
 
       activeCalls.delete(callId);
-      await Call.findByIdAndUpdate(callId, {
-        $set: { callStatus: 'missed', missedCall: true, endedAt: new Date() },
+      await updateCallLifecycle(callId, {
+        callStatus: 'missed',
+        missedCall: true,
+        endedAt: new Date(),
       }).catch(() => {});
 
       const targets = call.participants.filter((pid) => pid !== call.callerId);
@@ -457,13 +465,11 @@ export function initSocketServer(httpServer) {
         : 0;
       const wasAnswered = Boolean(call.acceptedAt);
 
-      await Call.findByIdAndUpdate(callId, {
-        $set: {
-          callStatus: wasAnswered ? 'ended' : 'missed',
-          missedCall: !wasAnswered,
-          endedAt: new Date(),
-          duration: durationSec,
-        },
+      await updateCallLifecycle(callId, {
+        callStatus: wasAnswered ? 'ended' : 'missed',
+        missedCall: !wasAnswered,
+        endedAt: new Date(),
+        duration: durationSec,
       }).catch(() => {});
 
       for (const pid of call.participants) {
@@ -515,6 +521,7 @@ export function initSocketServer(httpServer) {
             startedAt: new Date(),
             answeredAt: new Date(),
           });
+          await syncCallToHistory(dbCall).catch(() => {});
           const topology = resolveGroupCallTopology({
             conversationId: String(conversationId),
             callId: String(dbCall._id),
@@ -638,8 +645,10 @@ export function initSocketServer(httpServer) {
       if (remaining.length === 0) {
         activeGroupCalls.delete(String(conversationId));
         const durationSec = Math.max(1, Math.round((Date.now() - room.startedAt) / 1000));
-        await Call.findByIdAndUpdate(room.callId, {
-          $set: { callStatus: 'ended', endedAt: new Date(), duration: durationSec },
+        await updateCallLifecycle(room.callId, {
+          callStatus: 'ended',
+          endedAt: new Date(),
+          duration: durationSec,
         }).catch(() => {});
         await createAndPersistMessage({
           conversationId: room.conversationId,
@@ -659,13 +668,11 @@ export function initSocketServer(httpServer) {
           for (const [cid, call] of activeCalls.entries()) {
             if (call.participants.includes(userId)) {
               activeCalls.delete(cid);
-              await Call.findByIdAndUpdate(cid, {
-                $set: {
-                  callStatus: call.acceptedAt ? 'ended' : 'missed',
-                  missedCall: !call.acceptedAt,
-                  endedAt: new Date(),
-                  duration: call.acceptedAt ? Math.max(1, Math.round((Date.now() - call.acceptedAt) / 1000)) : 0,
-                },
+              await updateCallLifecycle(cid, {
+                callStatus: call.acceptedAt ? 'ended' : 'missed',
+                missedCall: !call.acceptedAt,
+                endedAt: new Date(),
+                duration: call.acceptedAt ? Math.max(1, Math.round((Date.now() - call.acceptedAt) / 1000)) : 0,
               }).catch(() => {});
               for (const pid of call.participants) {
                 if (pid !== userId) {

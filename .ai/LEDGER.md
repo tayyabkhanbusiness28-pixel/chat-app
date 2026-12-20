@@ -5,7 +5,6 @@
 
 | Timestamp (UTC) | Git | Kind | Summary | Connector / Technique | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-20T15:16:25Z | f0ba0a9 | learn | Learned technique cloud-db-cookie-diagnostics: Actionable DB diagnostics, 0.0.0.0 host binding, and protocol-aware auth cookies | `mongodb-mongoose` | verified |
 | 2026-12-20T15:16:26Z | f0ba0a9 | fix | Fixed Registration failed 500 online error: added actionable MongoDB 503 diagnostics, 6s DB timeout, HTTPS-aware cookies, 0.0.0.0 cloud server binding, and /api/health endpoint | `mongodb-mongoose` | verified |
 | 2026-12-20T15:25:03Z | 726f7ea | fix | Added MongoDB URI quote sanitization, exact DB error classification, and live /api/health banners on login/register | `mongodb-mongoose` | verified |
 | 2026-12-20T15:40:31Z | e81f250 | fix | Added MongoDB env var alias fallback (MONGODB_URI, MONGO_URI, MONGODB_URL, MONGO_URL, DATABASE_URL) in db.js and /api/health | `mongodb-mongoose` | verified |
@@ -20,3 +19,4 @@
 | 2026-12-20T16:42:24Z | 57032c3 | ui | Redesigned /dashboard and /api/dashboard with real MongoDB pill-bar growth chart, KPI strips, call metrics, monthly volume, week calendar, and engagement donut | `browser-console-meta` | verified |
 | 2026-12-20T16:49:41Z | f25db00 | feat | Built ChatWave Professional Analytics Dashboard with Recharts, MongoDB aggregations, Socket.IO live presence, storage & call analytics, RBAC, search/pagination, and CSV export | `mongodb-mongoose` | verified |
 | 2026-12-20T16:57:12Z | 28432e8 | chore | Upgraded ChatWave Call History page with search, pagination, DELETE soft-purge, Socket.IO presence, and light/dark UI | `rolling-ledger-connector` | verified |
+| 2026-12-20T17:13:03Z | 8419b8a | chore | Implemented CallHistory schema, shared service/handlers, /api/call-history & /api/calls CRUD+pagination+search+soft-delete routes, and upgraded /calls UI with white/purple theme, search, skeletons, and live Socket.IO updates | `rolling-ledger-connector` | verified |
