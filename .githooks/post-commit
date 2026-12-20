@@ -1,0 +1,3 @@
+#!/bin/sh
+# Records lightweight commit telemetry inside .git/ without dirtying the working tree.
+node -e "const fs=require('fs'),cp=require('child_process');try{const sha=cp.execSync('git rev-parse --short HEAD',{encoding:'utf8'}).trim();const msg=cp.execSync('git log -1 --pretty=%s',{encoding:'utf8'}).trim();fs.appendFileSync('.git/mini-llm-commits.jsonl',JSON.stringify({ts:new Date().toISOString(),sha,msg})+'\n');}catch{}"

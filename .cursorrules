@@ -1,0 +1,7 @@
+# MINI-LLM LAZY-LOAD DEV ENVIRONMENT (CURSOR ENTRYPOINT)
+# STRICT: Always read AGENTS.md (top Figma diagram & constitution) + .ai/LEDGER.md + .ai/connectors/registry.json first.
+# 1. Lazy-Load Context: Never dump cold history (.ai/ledger-archive/). Stay token-economical.
+# 2. Discover Before Building: Check .ai/connectors/registry.json and always attach a fallbackChain.
+# 3. Grow Intelligent: Record every resolved issue or new model via `npm run env:learn`.
+# 4. Self-Test & Ledger: Run `npm run env:test` and `npm run env:record -- --summary "..."`.
+# 5. Secured & Uniform UI: Keep security headers in next.config.mjs, `next/dynamic` lazy loading, and `src/app/globals.css` tokens.

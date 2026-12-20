@@ -1,0 +1,93 @@
+{
+  "$schema": "mini-llm-connector-registry/v1",
+  "version": "1.1.0",
+  "policy": {
+    "lazyLoad": true,
+    "discoverBeforeBuild": true,
+    "requireFallback": true
+  },
+  "capabilities": {
+    "self-test": {
+      "description": "Runs environment health, security, token-budget, and Next.js checks via metadata.",
+      "primary": "cli-self-test",
+      "fallbackChain": ["cli-self-test", "runtime-meta-fallback", "safe-noop"]
+    },
+    "telemetry-console": {
+      "description": "Emits structured metadata to browser console, ring buffer, or server API.",
+      "primary": "browser-console-meta",
+      "fallbackChain": ["browser-console-meta", "memory-ring-buffer", "safe-noop"]
+    },
+    "git-state": {
+      "description": "Reads branch, commit head, dirty tree, and recent history for AI context.",
+      "primary": "git-cli-connector",
+      "fallbackChain": ["git-cli-connector", "git-head-file-fallback", "safe-noop"]
+    },
+    "ledger-memory": {
+      "description": "Appends compact change records and auto-rotates hot ledger beyond 15 entries.",
+      "primary": "rolling-ledger-connector",
+      "fallbackChain": ["rolling-ledger-connector", "safe-noop"]
+    },
+    "security-audit": {
+      "description": "Scans config headers, secret exposure, and unsafe DOM/eval patterns.",
+      "primary": "security-hygiene-connector",
+      "fallbackChain": ["security-hygiene-connector", "safe-noop"]
+    },
+    "token-economy": {
+      "description": "Enforces byte/line budgets on hot AI files to prevent token exhaustion.",
+      "primary": "token-budget-connector",
+      "fallbackChain": ["token-budget-connector", "safe-noop"]
+    },
+    "ai-visibility": {
+      "description": "Keeps AGENTS.md, CLAUDE.md, .cursorrules, Copilot, and Gemini rules synced.",
+      "primary": "ai-entrypoint-sync",
+      "fallbackChain": ["ai-entrypoint-sync", "safe-noop"]
+    },
+    "media-upload": {
+      "description": "Uploads images, videos, documents, and voice notes to Cloudinary with local disk fallback.",
+      "primary": "cloudinary-upload",
+      "fallbackChain": ["cloudinary-upload", "local-upload-fallback"]
+    },
+    "database": {
+      "description": "Connects and caches MongoDB Mongoose connection across route handlers and Socket.IO.",
+      "primary": "mongodb-mongoose",
+      "fallbackChain": ["mongodb-mongoose"]
+    },
+    "realtime-transport": {
+      "description": "Delivers real-time messaging via Socket.IO with REST polling fallback.",
+      "primary": "socket-io-transport",
+      "fallbackChain": ["socket-io-transport", "rest-polling-fallback"]
+    },
+    "webrtc-call": {
+      "description": "Peer-to-peer audio and video calling over Socket.IO signaling with audio-only fallback.",
+      "primary": "webrtc-p2p-stun",
+      "fallbackChain": ["webrtc-p2p-stun", "audio-only-fallback", "safe-noop"]
+    },
+    "sfu-group-call": {
+      "description": "SFU-compatible group audio/video room topology (LiveKit/mediasoup) with small-group fallback.",
+      "primary": "sfu-group-adapter",
+      "fallbackChain": ["sfu-group-adapter", "webrtc-small-group-fallback", "safe-noop"]
+    }
+  },
+  "connectors": {
+    "cli-self-test": { "runtime": "node", "entry": "scripts/env/connectors/self-test.mjs", "lazy": true, "kind": "terminal-metadata" },
+    "runtime-meta-fallback": { "runtime": "node", "entry": "scripts/env/connectors/runtime-meta-fallback.mjs", "lazy": true, "kind": "fallback" },
+    "browser-console-meta": { "runtime": "browser", "entry": "src/lib/connectors/consoleConnector.js", "lazy": true, "kind": "console-metadata" },
+    "memory-ring-buffer": { "runtime": "universal", "entry": "src/lib/connectors/memoryFallback.js", "lazy": true, "kind": "fallback" },
+    "git-cli-connector": { "runtime": "node", "entry": "scripts/env/connectors/git.mjs", "lazy": true, "kind": "git-metadata" },
+    "git-head-file-fallback": { "runtime": "node", "entry": "scripts/env/connectors/git-file-fallback.mjs", "lazy": true, "kind": "fallback" },
+    "rolling-ledger-connector": { "runtime": "node", "entry": "scripts/env/connectors/ledger.mjs", "lazy": true, "kind": "ledger" },
+    "security-hygiene-connector": { "runtime": "node", "entry": "scripts/env/connectors/security.mjs", "lazy": true, "kind": "security" },
+    "token-budget-connector": { "runtime": "node", "entry": "scripts/env/connectors/token-budget.mjs", "lazy": true, "kind": "token-economy" },
+    "ai-entrypoint-sync": { "runtime": "node", "entry": "scripts/env/connectors/ai-sync.mjs", "lazy": true, "kind": "ai-visibility" },
+    "cloudinary-upload": { "runtime": "node", "entry": "src/lib/connectors/mediaUpload.js", "lazy": true, "kind": "storage" },
+    "local-upload-fallback": { "runtime": "node", "entry": "src/lib/connectors/mediaUpload.js", "lazy": true, "kind": "fallback" },
+    "mongodb-mongoose": { "runtime": "node", "entry": "src/lib/db.js", "lazy": true, "kind": "database" },
+    "socket-io-transport": { "runtime": "universal", "entry": "src/socket/client.js", "lazy": true, "kind": "realtime" },
+    "rest-polling-fallback": { "runtime": "browser", "entry": "src/hooks/useChat.js", "lazy": true, "kind": "fallback" },
+    "webrtc-p2p-stun": { "runtime": "browser", "entry": "src/components/calls/CallProvider.jsx", "lazy": true, "kind": "webrtc" },
+    "audio-only-fallback": { "runtime": "browser", "entry": "src/components/calls/CallProvider.jsx", "lazy": true, "kind": "fallback" },
+    "sfu-group-adapter": { "runtime": "node", "entry": "src/lib/connectors/sfuAdapter.js", "lazy": true, "kind": "sfu" },
+    "webrtc-small-group-fallback": { "runtime": "node", "entry": "src/lib/connectors/sfuAdapter.js", "lazy": true, "kind": "fallback" },
+    "safe-noop": { "runtime": "universal", "entry": "scripts/env/connectors/safe-noop.mjs", "lazy": true, "kind": "terminal-fallback" }
+  }
+}

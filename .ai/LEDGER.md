@@ -1,0 +1,17 @@
+# Rolling Change Ledger (Hot Window: Max 15 Entries)
+
+> **AI Rule**: Read this file to see recent changes without exhausting tokens.
+> Older entries auto-rotate to `.ai/ledger-archive/YYYY-MM.jsonl`. Never let this file exceed 15 rows.
+
+| Timestamp (UTC) | Git | Kind | Summary | Connector / Technique | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18T15:52:00Z | 89ab194 | init | Initial Next.js 16.5.3 workspace baseline before Mini-LLM setup | `cli-self-test` | verified |
+| 2026-12-18T15:57:58Z | 89ab194 | learn | Learned technique turbopack-static-fs-paths: Avoid Turbopack whole-project tracing in API routes | `cli-self-test` | verified |
+| 2026-12-18T15:57:59Z | 89ab194 | feat | Initialized Mini-LLM lazy-load dev environment, fallback connectors, AI visibility, git hooks, uniform theme, and Figma UI | `cli-self-test` | verified |
+| 2026-12-18T16:24:07Z | 89ab194 | learn | Learned technique socketio-nextjs16-esm-bridge: Custom Next.js 16 server + Socket.IO in pure JS ESM | `socket-io-transport` | verified |
+| 2026-12-18T16:24:08Z | 89ab194 | feat | Built complete ChatWave real-time chat app (JS only, MongoDB, Socket.IO, JWT auth, Cloudinary/local upload fallback, shadcn/ui, dashboard) | `socket-io-transport` | verified |
+| 2026-12-19T09:40:40Z | 89ab194 | ui | Upgraded ChatWave LeftSidebar with SaaS profile card, tab unread badges, media preview icons, skeleton loading, and mobile bottom nav | `browser-console-meta` | verified |
+| 2026-12-19T16:54:04Z | 89ab194 | learn | Learned technique webrtc-permissions-policy-fallback: Allow camera/mic in Permissions-Policy with audio-only WebRTC fallback | `webrtc-p2p-stun` | verified |
+| 2026-12-19T16:54:04Z | 89ab194 | feat | Added WebRTC Audio & Video calling (Socket.IO signaling, CallModal, call logs) and polished ChatWave LeftSidebar (online strip, call preview, settings footer, mobile nav) | `webrtc-p2p-stun` | verified |
+| 2026-12-19T17:01:56Z | 89ab194 | learn | Learned technique webrtc-ice-config-and-sfu-adapter: Server-sourced STUN/TURN ice-config and SFU group call topology | `sfu-group-adapter` | verified |
+| 2026-12-19T17:01:57Z | 89ab194 | feat | Built complete WebRTC Audio & Video Calling system (webrtc-adapter, Call model & APIs, 12 call components, screen share, PiP, ICE restart, SFU group calls, /calls history) | `webrtc-p2p-stun` | verified |

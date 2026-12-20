@@ -1,26 +1,78 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+:root,
+[data-theme="light"] {
+  --surface-0: #F8FAFC;
+  --surface-1: #FFFFFF;
+  --surface-2: #F1F5F9;
+  --border-subtle: #CBD5E1;
+  --ink-primary: #0F172A;
+  --ink-muted: #475569;
+  --accent-primary: #4F46E5;
+  --accent-secondary: #0891B2;
+  --status-ok: #059669;
+  --status-warn: #D97706;
+  --status-err: #DC2626;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface-0: #0B0F17;
+    --surface-1: #111827;
+    --surface-2: #1A2234;
+    --border-subtle: #263248;
+    --ink-primary: #F1F5F9;
+    --ink-muted: #94A3B8;
+    --accent-primary: #6366F1;
+    --accent-secondary: #06B6D4;
+    --status-ok: #10B981;
+    --status-warn: #F59E0B;
+    --status-err: #EF4444;
+  }
+}
+
+[data-theme="dark"] {
+  --surface-0: #0B0F17;
+  --surface-1: #111827;
+  --surface-2: #1A2234;
+  --border-subtle: #263248;
+  --ink-primary: #F1F5F9;
+  --ink-muted: #94A3B8;
+  --accent-primary: #6366F1;
+  --accent-secondary: #06B6D4;
+  --status-ok: #10B981;
+  --status-warn: #F59E0B;
+  --status-err: #EF4444;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-border-subtle: var(--border-subtle);
+  --color-ink-primary: var(--ink-primary);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent-primary: var(--accent-primary);
+  --color-accent-secondary: var(--accent-secondary);
+  --color-status-ok: var(--status-ok);
+  --color-status-warn: var(--status-warn);
+  --color-status-err: var(--status-err);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background-color: var(--surface-0);
+  color: var(--ink-primary);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.figma-grid {
+  background-image: radial-gradient(var(--border-subtle) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.chat-wallpaper {
+  background-image: radial-gradient(color-mix(in srgb, var(--border-subtle) 55%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
 }

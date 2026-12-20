@@ -2,15 +2,37 @@
   "name": "my-projet",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "next dev",
+    "dev": "node server.js",
+    "dev:next": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "node server.js --prod",
+    "env:test": "node scripts/env/cli.mjs test",
+    "env:test:strict": "node scripts/env/cli.mjs test --strict",
+    "env:meta": "node scripts/env/cli.mjs meta",
+    "env:record": "node scripts/env/cli.mjs record",
+    "env:learn": "node scripts/env/cli.mjs learn",
+    "env:query": "node scripts/env/cli.mjs query",
+    "env:sync-ai": "node scripts/env/cli.mjs sync-ai",
+    "env:git-setup": "git config core.hooksPath .githooks"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.12.0",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.4.0",
+    "jsonwebtoken": "^9.0.3",
+    "lucide-react": "^1.94.0",
+    "mongoose": "^9.13.6",
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.3",
+    "webrtc-adapter": "^9.0.6"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

@@ -1,0 +1,1158 @@
+'use client';
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import dynamic from 'next/dynamic';
+import { toast } from 'sonner';
+import { useAuth } from '@/context/AuthContext';
+import { useSocket } from '@/context/SocketContext';
+
+const IncomingCallModal = dynamic(() => import('./IncomingCallModal'), { ssr: false });
+const ActiveAudioCall = dynamic(() => import('./ActiveAudioCall'), { ssr: false });
+const ActiveVideoCall = dynamic(() => import('./ActiveVideoCall'), { ssr: false });
+const GroupCallModal = dynamic(() => import('./GroupCallModal'), { ssr: false });
+
+const CallContext = createContext(null);
+
+const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+const INITIAL_CALL_STATE = {
+  status: 'idle', // 'idle' | 'calling' | 'ringing' | 'incoming' | 'connected'
+  callId: null,
+  conversationId: null,
+  callType: 'audio',
+  isCaller: false,
+  peerUser: null,
+  audioEnabled: true,
+  videoEnabled: false,
+  screenSharing: false,
+  connectionState: 'new',
+  peerMedia: { audioEnabled: true, videoEnabled: true, screenSharing: false },
+  durationSec: 0,
+};
+
+const INITIAL_GROUP_CALL = {
+  active: false,
+  callId: null,
+  conversationId: null,
+  title: 'Group Call',
+  callType: 'video',
+  topology: null,
+  participants: [],
+  audioEnabled: true,
+  videoEnabled: true,
+  screenSharing: false,
+  durationSec: 0,
+};
+
+export function CallProvider({ children }) {
+  const { user } = useAuth();
+  const { socket, connected } = useSocket();
+
+  const [callState, setCallState] = useState(INITIAL_CALL_STATE);
+  const [groupCall, setGroupCall] = useState(INITIAL_GROUP_CALL);
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const [groupRemoteStreams, setGroupRemoteStreams] = useState({});
+  const [videoDevices, setVideoDevices] = useState([]);
+  const [activeCameraIdx, setActiveCameraIdx] = useState(0);
+  const [audioOutputs, setAudioOutputs] = useState([]);
+  const [selectedAudioOutput, setSelectedAudioOutput] = useState('');
+
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const cameraTrackRef = useRef(null);
+  const screenTrackRef = useRef(null);
+  const remoteStreamRef = useRef(null);
+  const pendingIceRef = useRef([]);
+  const ringTimeoutRef = useRef(null);
+  const iceRestartAttemptedRef = useRef(false);
+  const groupPeersRef = useRef(new Map());
+
+  const callStateRef = useRef(INITIAL_CALL_STATE);
+  callStateRef.current = callState;
+  const groupCallRef = useRef(INITIAL_GROUP_CALL);
+  groupCallRef.current = groupCall;
+
+  // Load webrtc-adapter client-side for cross-browser compatibility
+  useEffect(() => {
+    import('webrtc-adapter').catch(() => {});
+  }, []);
+
+  const refreshDevices = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      const speakers = devices.filter((d) => d.kind === 'audiooutput');
+      setVideoDevices(cams);
+      setAudioOutputs(speakers);
+      if (speakers.length > 0 && !selectedAudioOutput) {
+        setSelectedAudioOutput(speakers[0].deviceId);
+      }
+    } catch {
+      // Ignore enumerate failure
+    }
+  }, [selectedAudioOutput]);
+
+  const fetchIceServers = useCallback(async () => {
+    try {
+      const res = await fetch('/api/calls/ice-config', { cache: 'no-store' });
+      if (!res.ok) return DEFAULT_ICE_SERVERS;
+      const data = await res.json();
+      return data.iceServers?.length ? data.iceServers : DEFAULT_ICE_SERVERS;
+    } catch {
+      return DEFAULT_ICE_SERVERS;
+    }
+  }, []);
+
+  const clearRingTimeout = useCallback(() => {
+    if (ringTimeoutRef.current) {
+      clearTimeout(ringTimeoutRef.current);
+      ringTimeoutRef.current = null;
+    }
+  }, []);
+
+  const stopTracks = useCallback((stream) => {
+    if (!stream) return;
+    stream.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {
+        // Ignore
+      }
+    });
+  }, []);
+
+  const cleanupOneToOne = useCallback(() => {
+    clearRingTimeout();
+    if (pcRef.current) {
+      pcRef.current.onicecandidate = null;
+      pcRef.current.ontrack = null;
+      pcRef.current.onconnectionstatechange = null;
+      pcRef.current.close();
+      pcRef.current = null;
+    }
+    if (screenTrackRef.current) {
+      try {
+        screenTrackRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      screenTrackRef.current = null;
+    }
+    cameraTrackRef.current = null;
+    stopTracks(localStreamRef.current);
+    localStreamRef.current = null;
+    remoteStreamRef.current = null;
+    pendingIceRef.current = [];
+    iceRestartAttemptedRef.current = false;
+    setLocalStream(null);
+    setRemoteStream(null);
+    setCallState(INITIAL_CALL_STATE);
+  }, [clearRingTimeout, stopTracks]);
+
+  const cleanupGroupCall = useCallback(() => {
+    for (const pc of groupPeersRef.current.values()) {
+      pc.close();
+    }
+    groupPeersRef.current.clear();
+    if (screenTrackRef.current) {
+      try {
+        screenTrackRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      screenTrackRef.current = null;
+    }
+    cameraTrackRef.current = null;
+    stopTracks(localStreamRef.current);
+    localStreamRef.current = null;
+    setLocalStream(null);
+    setGroupRemoteStreams({});
+    setGroupCall(INITIAL_GROUP_CALL);
+  }, [stopTracks]);
+
+  useEffect(() => () => {
+    cleanupOneToOne();
+    cleanupGroupCall();
+  }, [cleanupOneToOne, cleanupGroupCall]);
+
+  // Call timers
+  useEffect(() => {
+    if (callState.status !== 'connected') return undefined;
+    const id = setInterval(() => {
+      setCallState((prev) => ({ ...prev, durationSec: prev.durationSec + 1 }));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [callState.status]);
+
+  useEffect(() => {
+    if (!groupCall.active) return undefined;
+    const id = setInterval(() => {
+      setGroupCall((prev) => ({ ...prev, durationSec: prev.durationSec + 1 }));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [groupCall.active]);
+
+  const acquireMedia = useCallback(
+    async (requestedType) => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error('WebRTC media devices are not supported in this browser.');
+      }
+
+      if (requestedType === 'video') {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+            video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+          });
+          cameraTrackRef.current = stream.getVideoTracks()[0] || null;
+          await refreshDevices();
+          return { stream, actualType: 'video' };
+        } catch {
+          const audioStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+            video: false,
+          });
+          toast.warning('Camera unavailable — continuing with audio only');
+          await refreshDevices();
+          return { stream: audioStream, actualType: 'audio' };
+        }
+      }
+
+      const audioStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+        video: false,
+      });
+      await refreshDevices();
+      return { stream: audioStream, actualType: 'audio' };
+    },
+    [refreshDevices]
+  );
+
+  const flushPendingIce = useCallback(async (pc) => {
+    while (pendingIceRef.current.length > 0) {
+      const cand = pendingIceRef.current.shift();
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // Ignore stale candidate
+      }
+    }
+  }, []);
+
+  const createPeerConnection = useCallback(
+    async (callId, conversationId, targetUserId, stream) => {
+      const iceServers = await fetchIceServers();
+      const pc = new RTCPeerConnection({ iceServers });
+      const remote = new MediaStream();
+      remoteStreamRef.current = remote;
+      setRemoteStream(remote);
+
+      if (stream) {
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      }
+
+      pc.ontrack = (event) => {
+        if (event.streams && event.streams[0]) {
+          event.streams[0].getTracks().forEach((t) => {
+            if (!remote.getTracks().some((rt) => rt.id === t.id)) {
+              remote.addTrack(t);
+            }
+          });
+        } else if (event.track) {
+          remote.addTrack(event.track);
+        }
+        setRemoteStream(new MediaStream(remote.getTracks()));
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate && socket) {
+          socket.emit('call:ice-candidate', {
+            callId,
+            conversationId,
+            targetUserId,
+            candidate: event.candidate,
+          });
+        }
+      };
+
+      pc.onconnectionstatechange = async () => {
+        const state = pc.connectionState;
+        if (state === 'connected') {
+          iceRestartAttemptedRef.current = false;
+          setCallState((prev) => ({
+            ...prev,
+            status: 'connected',
+            connectionState: 'connected',
+          }));
+          return;
+        }
+
+        if (state === 'disconnected' || state === 'failed') {
+          setCallState((prev) => ({ ...prev, connectionState: 'reconnecting' }));
+          if (!iceRestartAttemptedRef.current && callStateRef.current.isCaller) {
+            iceRestartAttemptedRef.current = true;
+            try {
+              if (typeof pc.restartIce === 'function') pc.restartIce();
+              const offer = await pc.createOffer({ iceRestart: true });
+              await pc.setLocalDescription(offer);
+              socket?.emit('call:offer', {
+                callId,
+                conversationId,
+                targetUserId,
+                sdp: offer,
+              });
+            } catch {
+              // Ignore ICE restart error
+            }
+          }
+        }
+      };
+
+      pcRef.current = pc;
+      return pc;
+    },
+    [fetchIceServers, socket]
+  );
+
+  // --- 1-to-1 Call Actions ---
+  const startCall = useCallback(
+    async (conversation, callType = 'audio') => {
+      if (!socket || !connected) {
+        toast.error('Socket.IO connection required for calls.');
+        return;
+      }
+      if (!conversation?._id) return;
+      if (callStateRef.current.status !== 'idle' || groupCallRef.current.active) {
+        toast.info('You are already in an active call.');
+        return;
+      }
+
+      const otherUser = (conversation.participants || []).find(
+        (p) => String(p._id) !== String(user?._id)
+      );
+
+      try {
+        const { stream, actualType } = await acquireMedia(callType);
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+
+        const ack = await new Promise((resolve) => {
+          socket.emit(
+            'call:invite',
+            { conversationId: conversation._id, callType: actualType },
+            resolve
+          );
+        });
+
+        if (!ack?.ok) {
+          cleanupOneToOne();
+          if (ack?.busy) toast.warning('User is busy on another call.');
+          else toast.error(ack?.error || 'Could not start call.');
+          return;
+        }
+
+        setCallState({
+          status: 'calling',
+          callId: ack.callId,
+          conversationId: conversation._id,
+          callType: actualType,
+          isCaller: true,
+          peerUser: otherUser || { name: 'ChatWave User' },
+          audioEnabled: true,
+          videoEnabled: actualType === 'video',
+          screenSharing: false,
+          connectionState: 'new',
+          peerMedia: {
+            audioEnabled: true,
+            videoEnabled: actualType === 'video',
+            screenSharing: false,
+          },
+          durationSec: 0,
+        });
+
+        // 45-second unanswered ring timeout -> missed call
+        clearRingTimeout();
+        ringTimeoutRef.current = setTimeout(() => {
+          const cur = callStateRef.current;
+          if (cur.callId === ack.callId && (cur.status === 'calling' || cur.status === 'ringing')) {
+            socket.emit('call:missed', {
+              callId: cur.callId,
+              conversationId: cur.conversationId,
+            });
+            toast.info('No answer — missed call');
+            cleanupOneToOne();
+          }
+        }, 45000);
+      } catch (err) {
+        cleanupOneToOne();
+        toast.error(err?.message || 'Microphone or camera permission denied.');
+      }
+    },
+    [socket, connected, user?._id, acquireMedia, cleanupOneToOne, clearRingTimeout]
+  );
+
+  const acceptIncomingCall = useCallback(async () => {
+    const cur = callStateRef.current;
+    if (!socket || cur.status !== 'incoming') return;
+
+    try {
+      const { stream, actualType } = await acquireMedia(cur.callType);
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+
+      await createPeerConnection(cur.callId, cur.conversationId, cur.peerUser?._id, stream);
+
+      setCallState((prev) => ({
+        ...prev,
+        status: 'connected',
+        callType: actualType,
+        audioEnabled: true,
+        videoEnabled: actualType === 'video',
+      }));
+
+      socket.emit('call:accept', {
+        callId: cur.callId,
+        conversationId: cur.conversationId,
+      });
+    } catch (err) {
+      toast.error(err?.message || 'Could not access media devices');
+      socket.emit('call:reject', {
+        callId: cur.callId,
+        conversationId: cur.conversationId,
+        reason: 'declined',
+      });
+      cleanupOneToOne();
+    }
+  }, [socket, acquireMedia, createPeerConnection, cleanupOneToOne]);
+
+  const rejectIncomingCall = useCallback(() => {
+    const cur = callStateRef.current;
+    if (socket && cur.callId) {
+      socket.emit('call:reject', {
+        callId: cur.callId,
+        conversationId: cur.conversationId,
+        reason: 'declined',
+      });
+    }
+    cleanupOneToOne();
+  }, [socket, cleanupOneToOne]);
+
+  const endCall = useCallback(() => {
+    const cur = callStateRef.current;
+    if (socket && cur.callId) {
+      if (cur.status === 'calling' || cur.status === 'ringing') {
+        socket.emit('call:missed', {
+          callId: cur.callId,
+          conversationId: cur.conversationId,
+        });
+      } else {
+        socket.emit('call:end', {
+          callId: cur.callId,
+          conversationId: cur.conversationId,
+        });
+      }
+    }
+    cleanupOneToOne();
+  }, [socket, cleanupOneToOne]);
+
+  const replaceVideoTrackOnPeers = useCallback((newTrack) => {
+    if (pcRef.current) {
+      const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) sender.replaceTrack(newTrack).catch(() => {});
+    }
+    for (const pc of groupPeersRef.current.values()) {
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) sender.replaceTrack(newTrack).catch(() => {});
+    }
+  }, []);
+
+  const stopScreenShare = useCallback(() => {
+    if (screenTrackRef.current) {
+      screenTrackRef.current.onended = null;
+      try {
+        screenTrackRef.current.stop();
+      } catch {
+        // Ignore
+      }
+      screenTrackRef.current = null;
+    }
+
+    const camTrack = cameraTrackRef.current;
+    if (camTrack && localStreamRef.current) {
+      const audioTracks = localStreamRef.current.getAudioTracks();
+      const restored = new MediaStream([...audioTracks, camTrack]);
+      localStreamRef.current = restored;
+      setLocalStream(restored);
+      replaceVideoTrackOnPeers(camTrack);
+    }
+
+    if (callStateRef.current.status !== 'idle') {
+      setCallState((prev) => ({ ...prev, screenSharing: false }));
+      socket?.emit('call:toggle-media', {
+        callId: callStateRef.current.callId,
+        conversationId: callStateRef.current.conversationId,
+        audioEnabled: callStateRef.current.audioEnabled,
+        videoEnabled: callStateRef.current.videoEnabled,
+        screenSharing: false,
+      });
+    }
+
+    if (groupCallRef.current.active) {
+      setGroupCall((prev) => ({ ...prev, screenSharing: false }));
+      socket?.emit('group-call:toggle-media', {
+        conversationId: groupCallRef.current.conversationId,
+        audioEnabled: groupCallRef.current.audioEnabled,
+        videoEnabled: groupCallRef.current.videoEnabled,
+        screenSharing: false,
+      });
+    }
+  }, [replaceVideoTrackOnPeers, socket]);
+
+  const toggleScreenShare = useCallback(async () => {
+    const isSharing = callStateRef.current.screenSharing || groupCallRef.current.screenSharing;
+    if (isSharing) {
+      stopScreenShare();
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      toast.error('Screen sharing is not supported in this browser.');
+      return;
+    }
+
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (!screenTrack) return;
+      screenTrackRef.current = screenTrack;
+
+      const audioTracks = localStreamRef.current ? localStreamRef.current.getAudioTracks() : [];
+      const nextLocal = new MediaStream([...audioTracks, screenTrack]);
+      localStreamRef.current = nextLocal;
+      setLocalStream(nextLocal);
+      replaceVideoTrackOnPeers(screenTrack);
+
+      screenTrack.onended = () => {
+        stopScreenShare();
+      };
+
+      if (callStateRef.current.status !== 'idle') {
+        setCallState((prev) => ({ ...prev, screenSharing: true }));
+        socket?.emit('call:toggle-media', {
+          callId: callStateRef.current.callId,
+          conversationId: callStateRef.current.conversationId,
+          audioEnabled: callStateRef.current.audioEnabled,
+          videoEnabled: callStateRef.current.videoEnabled,
+          screenSharing: true,
+        });
+      }
+
+      if (groupCallRef.current.active) {
+        setGroupCall((prev) => ({ ...prev, screenSharing: true }));
+        socket?.emit('group-call:toggle-media', {
+          conversationId: groupCallRef.current.conversationId,
+          audioEnabled: groupCallRef.current.audioEnabled,
+          videoEnabled: groupCallRef.current.videoEnabled,
+          screenSharing: true,
+        });
+      }
+    } catch {
+      toast.info('Screen sharing cancelled');
+    }
+  }, [replaceVideoTrackOnPeers, socket, stopScreenShare]);
+
+  const switchCamera = useCallback(async () => {
+    if (videoDevices.length < 2 || !localStreamRef.current) return;
+    const nextIdx = (activeCameraIdx + 1) % videoDevices.length;
+    const nextDev = videoDevices[nextIdx];
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: nextDev.deviceId } },
+        audio: false,
+      });
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      if (!newVideoTrack) return;
+
+      if (cameraTrackRef.current) cameraTrackRef.current.stop();
+      cameraTrackRef.current = newVideoTrack;
+
+      const audioTracks = localStreamRef.current.getAudioTracks();
+      const updated = new MediaStream([...audioTracks, newVideoTrack]);
+      localStreamRef.current = updated;
+      setLocalStream(updated);
+      setActiveCameraIdx(nextIdx);
+      replaceVideoTrackOnPeers(newVideoTrack);
+      toast.success(`Switched camera to ${nextDev.label || `Camera ${nextIdx + 1}`}`);
+    } catch {
+      toast.error('Could not switch camera.');
+    }
+  }, [videoDevices, activeCameraIdx, replaceVideoTrackOnPeers]);
+
+  const toggleMute = useCallback(() => {
+    const stream = localStreamRef.current;
+    const cur = callStateRef.current;
+    if (!stream || cur.status === 'idle') return;
+    const nextAudio = !cur.audioEnabled;
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = nextAudio;
+    });
+    setCallState((prev) => ({ ...prev, audioEnabled: nextAudio }));
+    socket?.emit('call:toggle-media', {
+      callId: cur.callId,
+      conversationId: cur.conversationId,
+      audioEnabled: nextAudio,
+      videoEnabled: cur.videoEnabled,
+      screenSharing: cur.screenSharing,
+    });
+  }, [socket]);
+
+  const toggleCamera = useCallback(() => {
+    const stream = localStreamRef.current;
+    const cur = callStateRef.current;
+    if (!stream || cur.status === 'idle') return;
+    const videoTracks = stream.getVideoTracks();
+    if (videoTracks.length === 0) {
+      toast.info('No camera stream available.');
+      return;
+    }
+    const nextVideo = !cur.videoEnabled;
+    videoTracks.forEach((t) => {
+      t.enabled = nextVideo;
+    });
+    setCallState((prev) => ({ ...prev, videoEnabled: nextVideo }));
+    socket?.emit('call:toggle-media', {
+      callId: cur.callId,
+      conversationId: cur.conversationId,
+      audioEnabled: cur.audioEnabled,
+      videoEnabled: nextVideo,
+      screenSharing: cur.screenSharing,
+    });
+  }, [socket]);
+
+  // --- Group Call Actions (SFU-compatible) ---
+  const createGroupPeer = useCallback(
+    async (conversationId, targetUserId, initiator) => {
+      if (groupPeersRef.current.has(targetUserId)) {
+        return groupPeersRef.current.get(targetUserId);
+      }
+      const iceServers = await fetchIceServers();
+      const pc = new RTCPeerConnection({ iceServers });
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => pc.addTrack(t, localStreamRef.current));
+      }
+
+      pc.ontrack = (event) => {
+        const stream = event.streams?.[0] || new MediaStream([event.track]);
+        setGroupRemoteStreams((prev) => ({ ...prev, [targetUserId]: stream }));
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate && socket) {
+          socket.emit('group-call:signal', {
+            conversationId,
+            targetUserId,
+            signal: { candidate: event.candidate },
+          });
+        }
+      };
+
+      groupPeersRef.current.set(targetUserId, pc);
+
+      if (initiator) {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket?.emit('group-call:signal', {
+          conversationId,
+          targetUserId,
+          signal: { sdp: offer },
+        });
+      }
+      return pc;
+    },
+    [fetchIceServers, socket]
+  );
+
+  const startGroupCall = useCallback(
+    async (conversation, callType = 'video') => {
+      if (!socket || !connected) {
+        toast.error('Real-time connection required.');
+        return;
+      }
+      if (!conversation?._id || !conversation.isGroup) return;
+      if (callStateRef.current.status !== 'idle' || groupCallRef.current.active) {
+        toast.info('You already have an active call.');
+        return;
+      }
+
+      try {
+        const { stream, actualType } = await acquireMedia(callType);
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+
+        const ack = await new Promise((resolve) => {
+          socket.emit(
+            'group-call:create',
+            { conversationId: conversation._id, callType: actualType },
+            resolve
+          );
+        });
+
+        if (!ack?.ok) {
+          cleanupGroupCall();
+          toast.error(ack?.error || 'Could not start group call');
+          return;
+        }
+
+        setGroupCall({
+          active: true,
+          callId: ack.callId,
+          conversationId: conversation._id,
+          title: conversation.group?.name || 'Group Call',
+          callType: actualType,
+          topology: ack.topology,
+          participants: ack.participants || [],
+          audioEnabled: true,
+          videoEnabled: actualType === 'video',
+          screenSharing: false,
+          durationSec: 0,
+        });
+
+        for (const p of ack.participants || []) {
+          if (String(p.userId) !== String(user?._id)) {
+            createGroupPeer(conversation._id, p.userId, true);
+          }
+        }
+      } catch (err) {
+        cleanupGroupCall();
+        toast.error(err?.message || 'Microphone/camera access denied.');
+      }
+    },
+    [socket, connected, acquireMedia, cleanupGroupCall, user?._id, createGroupPeer]
+  );
+
+  const joinGroupCall = useCallback(
+    async (conversationId, callType = 'video', title = 'Group Call') => {
+      if (!socket || !connected) return;
+      try {
+        const { stream, actualType } = await acquireMedia(callType);
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+
+        const ack = await new Promise((resolve) => {
+          socket.emit('group-call:join', { conversationId, callType: actualType }, resolve);
+        });
+
+        if (!ack?.ok) {
+          cleanupGroupCall();
+          toast.error(ack?.error || 'Group call already ended');
+          return;
+        }
+
+        setGroupCall({
+          active: true,
+          callId: ack.callId,
+          conversationId,
+          title,
+          callType: actualType,
+          topology: ack.topology,
+          participants: ack.participants || [],
+          audioEnabled: true,
+          videoEnabled: actualType === 'video',
+          screenSharing: false,
+          durationSec: 0,
+        });
+
+        for (const p of ack.participants || []) {
+          if (String(p.userId) !== String(user?._id)) {
+            createGroupPeer(conversationId, p.userId, true);
+          }
+        }
+      } catch (err) {
+        cleanupGroupCall();
+        toast.error(err?.message || 'Could not join group call');
+      }
+    },
+    [socket, connected, acquireMedia, cleanupGroupCall, user?._id, createGroupPeer]
+  );
+
+  const leaveGroupCall = useCallback(() => {
+    const cur = groupCallRef.current;
+    if (socket && cur.active) {
+      socket.emit('group-call:leave', { conversationId: cur.conversationId });
+    }
+    cleanupGroupCall();
+    toast.info('Left group call');
+  }, [socket, cleanupGroupCall]);
+
+  const toggleGroupMute = useCallback(() => {
+    const stream = localStreamRef.current;
+    const cur = groupCallRef.current;
+    if (!stream || !cur.active) return;
+    const nextAudio = !cur.audioEnabled;
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = nextAudio;
+    });
+    setGroupCall((prev) => ({ ...prev, audioEnabled: nextAudio }));
+    socket?.emit('group-call:toggle-media', {
+      conversationId: cur.conversationId,
+      audioEnabled: nextAudio,
+      videoEnabled: cur.videoEnabled,
+      screenSharing: cur.screenSharing,
+    });
+  }, [socket]);
+
+  const toggleGroupCamera = useCallback(() => {
+    const stream = localStreamRef.current;
+    const cur = groupCallRef.current;
+    if (!stream || !cur.active) return;
+    const nextVideo = !cur.videoEnabled;
+    stream.getVideoTracks().forEach((t) => {
+      t.enabled = nextVideo;
+    });
+    setGroupCall((prev) => ({ ...prev, videoEnabled: nextVideo }));
+    socket?.emit('group-call:toggle-media', {
+      conversationId: cur.conversationId,
+      audioEnabled: cur.audioEnabled,
+      videoEnabled: nextVideo,
+      screenSharing: cur.screenSharing,
+    });
+  }, [socket]);
+
+  // --- Socket.IO Signaling Listeners ---
+  useEffect(() => {
+    if (!socket) return undefined;
+
+    const onInvite = ({ callId, conversationId, callType, caller }) => {
+      if (callStateRef.current.status !== 'idle' || groupCallRef.current.active) {
+        socket.emit('call:reject', { callId, conversationId, reason: 'busy' });
+        return;
+      }
+
+      const mode = callType === 'video' ? 'video' : 'audio';
+      setCallState({
+        status: 'incoming',
+        callId,
+        conversationId,
+        callType: mode,
+        isCaller: false,
+        peerUser: caller,
+        audioEnabled: true,
+        videoEnabled: mode === 'video',
+        screenSharing: false,
+        connectionState: 'ringing',
+        peerMedia: { audioEnabled: true, videoEnabled: mode === 'video', screenSharing: false },
+        durationSec: 0,
+      });
+
+      socket.emit('call:ringing', { callId, conversationId });
+      toast.info(`Incoming ${mode} call from ${caller?.name || 'ChatWave user'}`);
+    };
+
+    const onRinging = ({ callId }) => {
+      if (callStateRef.current.callId === callId) {
+        setCallState((prev) => ({ ...prev, status: 'ringing' }));
+      }
+    };
+
+    const onAccept = async ({ callId, conversationId, acceptedBy }) => {
+      const cur = callStateRef.current;
+      if (cur.callId !== callId) return;
+      clearRingTimeout();
+
+      const targetId = acceptedBy?._id || cur.peerUser?._id;
+      const pc =
+        pcRef.current ||
+        (await createPeerConnection(callId, conversationId, targetId, localStreamRef.current));
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      setCallState((prev) => ({
+        ...prev,
+        status: 'connected',
+        peerUser: acceptedBy || prev.peerUser,
+      }));
+
+      socket.emit('call:offer', {
+        callId,
+        conversationId,
+        targetUserId: targetId,
+        sdp: offer,
+      });
+    };
+
+    const onOffer = async ({ callId, conversationId, fromUserId, sdp }) => {
+      const cur = callStateRef.current;
+      if (cur.callId !== callId) return;
+
+      const pc =
+        pcRef.current ||
+        (await createPeerConnection(callId, conversationId, fromUserId, localStreamRef.current));
+
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      await flushPendingIce(pc);
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      socket.emit('call:answer', {
+        callId,
+        conversationId,
+        targetUserId: fromUserId,
+        sdp: answer,
+      });
+    };
+
+    const onAnswer = async ({ callId, sdp }) => {
+      const cur = callStateRef.current;
+      if (cur.callId !== callId || !pcRef.current) return;
+      await pcRef.current.setRemoteDescription(new RTCSessionDescription(sdp));
+      await flushPendingIce(pcRef.current);
+    };
+
+    const onIceCandidate = async ({ callId, candidate }) => {
+      const cur = callStateRef.current;
+      if (cur.callId !== callId || !candidate) return;
+      const pc = pcRef.current;
+      if (pc && pc.remoteDescription) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch {
+          // Ignore stale ICE
+        }
+      } else {
+        pendingIceRef.current.push(candidate);
+      }
+    };
+
+    const onReject = ({ callId }) => {
+      if (callStateRef.current.callId !== callId) return;
+      toast.error('Call rejected');
+      cleanupOneToOne();
+    };
+
+    const onBusy = ({ callId }) => {
+      if (callStateRef.current.callId !== callId) return;
+      toast.warning('User is busy on another call');
+      cleanupOneToOne();
+    };
+
+    const onMissed = ({ callId, callType, caller }) => {
+      if (callStateRef.current.callId === callId) {
+        cleanupOneToOne();
+      }
+      toast.warning(`Missed ${callType} call from ${caller?.name || 'User'}`);
+    };
+
+    const onEnd = ({ callId }) => {
+      if (callStateRef.current.callId !== callId) return;
+      toast.info('Call ended');
+      cleanupOneToOne();
+    };
+
+    const onMediaUpdated = ({ callId, audioEnabled, videoEnabled, screenSharing }) => {
+      if (callStateRef.current.callId !== callId) return;
+      setCallState((prev) => ({
+        ...prev,
+        peerMedia: { audioEnabled, videoEnabled, screenSharing },
+      }));
+    };
+
+    // Group call events
+    const onGroupInvite = ({ conversationId, callType, caller }) => {
+      if (groupCallRef.current.active || callStateRef.current.status !== 'idle') return;
+      toast.info(`${caller?.name || 'Someone'} started a group ${callType} call`, {
+        action: {
+          label: 'Join',
+          onClick: () => joinGroupCall(conversationId, callType, 'Group Call'),
+        },
+      });
+    };
+
+    const onGroupParticipants = ({ conversationId, participants }) => {
+      if (!groupCallRef.current.active || groupCallRef.current.conversationId !== conversationId) {
+        return;
+      }
+      setGroupCall((prev) => ({ ...prev, participants }));
+      const activeIds = new Set(participants.map((p) => String(p.userId)));
+      for (const [pid, pc] of groupPeersRef.current.entries()) {
+        if (!activeIds.has(pid)) {
+          pc.close();
+          groupPeersRef.current.delete(pid);
+          setGroupRemoteStreams((prev) => {
+            const copy = { ...prev };
+            delete copy[pid];
+            return copy;
+          });
+        }
+      }
+    };
+
+    const onGroupSignal = async ({ conversationId, fromUserId, signal }) => {
+      if (!groupCallRef.current.active || groupCallRef.current.conversationId !== conversationId) {
+        return;
+      }
+      const pc = await createGroupPeer(conversationId, fromUserId, false);
+      if (signal.sdp) {
+        await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        if (signal.sdp.type === 'offer') {
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          socket.emit('group-call:signal', {
+            conversationId,
+            targetUserId: fromUserId,
+            signal: { sdp: answer },
+          });
+        }
+      } else if (signal.candidate) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        } catch {
+          // Ignore
+        }
+      }
+    };
+
+    socket.on('call:invite', onInvite);
+    socket.on('call:ringing', onRinging);
+    socket.on('call:accept', onAccept);
+    socket.on('call:offer', onOffer);
+    socket.on('call:answer', onAnswer);
+    socket.on('call:ice-candidate', onIceCandidate);
+    socket.on('call:reject', onReject);
+    socket.on('call:busy', onBusy);
+    socket.on('call:missed', onMissed);
+    socket.on('call:end', onEnd);
+    socket.on('call:media-updated', onMediaUpdated);
+
+    socket.on('group-call:invite', onGroupInvite);
+    socket.on('group-call:participants', onGroupParticipants);
+    socket.on('group-call:signal', onGroupSignal);
+
+    return () => {
+      socket.off('call:invite', onInvite);
+      socket.off('call:ringing', onRinging);
+      socket.off('call:accept', onAccept);
+      socket.off('call:offer', onOffer);
+      socket.off('call:answer', onAnswer);
+      socket.off('call:ice-candidate', onIceCandidate);
+      socket.off('call:reject', onReject);
+      socket.off('call:busy', onBusy);
+      socket.off('call:missed', onMissed);
+      socket.off('call:end', onEnd);
+      socket.off('call:media-updated', onMediaUpdated);
+
+      socket.off('group-call:invite', onGroupInvite);
+      socket.off('group-call:participants', onGroupParticipants);
+      socket.off('group-call:signal', onGroupSignal);
+    };
+  }, [
+    socket,
+    clearRingTimeout,
+    createPeerConnection,
+    flushPendingIce,
+    cleanupOneToOne,
+    joinGroupCall,
+    createGroupPeer,
+  ]);
+
+  return (
+    <CallContext.Provider
+      value={{
+        callState,
+        groupCall,
+        localStream,
+        remoteStream,
+        startCall,
+        acceptIncomingCall,
+        rejectIncomingCall,
+        endCall,
+        toggleMute,
+        toggleCamera,
+        switchCamera,
+        toggleScreenShare,
+        startGroupCall,
+        joinGroupCall,
+        leaveGroupCall,
+      }}
+    >
+      {children}
+
+      {callState.status === 'incoming' && (
+        <IncomingCallModal
+          callState={callState}
+          onAccept={acceptIncomingCall}
+          onReject={rejectIncomingCall}
+        />
+      )}
+
+      {callState.status !== 'idle' &&
+        callState.status !== 'incoming' &&
+        callState.callType === 'audio' && (
+          <ActiveAudioCall
+            callState={callState}
+            remoteStream={remoteStream}
+            audioOutputs={audioOutputs}
+            selectedAudioOutput={selectedAudioOutput}
+            onSelectAudioOutput={setSelectedAudioOutput}
+            onToggleMute={toggleMute}
+            onEnd={endCall}
+          />
+        )}
+
+      {callState.status !== 'idle' &&
+        callState.status !== 'incoming' &&
+        callState.callType === 'video' && (
+          <ActiveVideoCall
+            user={user}
+            callState={callState}
+            localStream={localStream}
+            remoteStream={remoteStream}
+            canSwitchCamera={videoDevices.length > 1}
+            audioOutputs={audioOutputs}
+            selectedAudioOutput={selectedAudioOutput}
+            onSelectAudioOutput={setSelectedAudioOutput}
+            onToggleMute={toggleMute}
+            onToggleCamera={toggleCamera}
+            onSwitchCamera={switchCamera}
+            onToggleScreenShare={toggleScreenShare}
+            onEnd={endCall}
+          />
+        )}
+
+      {groupCall.active && (
+        <GroupCallModal
+          user={user}
+          groupCall={groupCall}
+          localStream={localStream}
+          remoteStreams={groupRemoteStreams}
+          onToggleMute={toggleGroupMute}
+          onToggleCamera={toggleGroupCamera}
+          onToggleScreenShare={toggleScreenShare}
+          onLeave={leaveGroupCall}
+        />
+      )}
+    </CallContext.Provider>
+  );
+}
+
+export function useCall() {
+  const ctx = useContext(CallContext);
+  if (!ctx) throw new Error('useCall must be used inside CallProvider');
+  return ctx;
+}

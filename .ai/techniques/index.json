@@ -1,0 +1,99 @@
+{
+  "$schema": "mini-llm-techniques/v1",
+  "version": "1.0.0",
+  "updatedAt": "2026-12-19T17:01:56.283Z",
+  "techniques": [
+    {
+      "id": "nextjs16-cache-components-route-handlers",
+      "title": "Route Handlers with cacheComponents enabled",
+      "tags": [
+        "nextjs-16",
+        "cacheComponents",
+        "route-handler",
+        "api"
+      ],
+      "technique": "When cacheComponents: true is set in next.config.mjs, do NOT export `dynamic = 'force-static'` in route.js; instead use async runtime APIs/connection() or extract cached helpers with `'use cache'` + `cacheLife`.",
+      "connector": "cli-self-test",
+      "learnedAt": "2026-12-18"
+    },
+    {
+      "id": "lazy-client-bundles-with-next-dynamic",
+      "title": "Zero-bloat interactive UI via next/dynamic",
+      "tags": [
+        "lazy-load",
+        "performance",
+        "nextjs",
+        "bundle"
+      ],
+      "technique": "Keep initial page.js server-rendered and light; defer interactive panels/inspectors to Client Components loaded via `next/dynamic(..., { ssr: false })` or on user interaction.",
+      "connector": "browser-console-meta",
+      "learnedAt": "2026-12-18"
+    },
+    {
+      "id": "hot-cold-ledger-rotation",
+      "title": "Prevent AI token exhaustion with 15-entry rolling ledger",
+      "tags": [
+        "tokens",
+        "ledger",
+        "git",
+        "memory"
+      ],
+      "technique": "Keep .ai/LEDGER.md capped at 15 latest entries and rotate older rows into .ai/ledger-archive/YYYY-MM.jsonl so AI sessions stay O(1) in token cost forever.",
+      "connector": "rolling-ledger-connector",
+      "learnedAt": "2026-12-18"
+    },
+    {
+      "id": "turbopack-static-fs-paths",
+      "title": "Avoid Turbopack whole-project tracing in API routes",
+      "tags": [
+        "turbopack",
+        "nextjs-16",
+        "performance",
+        "fs"
+      ],
+      "technique": "Pass explicit path.join(root, 'literal') calls instead of dynamic variable paths at repo root in Route Handlers so Turbopack does not trace the entire workspace.",
+      "connector": "cli-self-test",
+      "learnedAt": "2026-12-18"
+    },
+    {
+      "id": "socketio-nextjs16-esm-bridge",
+      "title": "Custom Next.js 16 server + Socket.IO in pure JS ESM",
+      "tags": [
+        "socketio",
+        "nextjs-16",
+        "esm",
+        "jwt"
+      ],
+      "technique": "Keep JWT verification in a pure-Node module (src/lib/jwt.js) without next/headers so custom server.js and Socket.IO share auth and Mongoose models cleanly with Next.js Route Handlers.",
+      "connector": "socket-io-transport",
+      "learnedAt": "2026-12-18"
+    },
+    {
+      "id": "webrtc-permissions-policy-fallback",
+      "title": "Allow camera/mic in Permissions-Policy with audio-only WebRTC fallback",
+      "tags": [
+        "webrtc",
+        "video-call",
+        "security-headers",
+        "fallback"
+      ],
+      "technique": "Set Permissions-Policy to camera=(self), microphone=(self) in next.config.mjs so getUserMedia video calls work, and fall back to audio-only when a camera is missing or denied.",
+      "connector": "webrtc-p2p-stun",
+      "learnedAt": "2026-12-19"
+    },
+    {
+      "id": "webrtc-ice-config-and-sfu-adapter",
+      "title": "Server-sourced STUN/TURN ice-config and SFU group call topology",
+      "tags": [
+        "webrtc",
+        "turn",
+        "stun",
+        "sfu",
+        "security"
+      ],
+      "technique": "Serve STUN/TURN iceServers from an auth-gated GET /api/calls/ice-config endpoint instead of NEXT_PUBLIC env vars so TURN credentials never leak in client bundles, and isolate group SFU room selection in src/lib/connectors/sfuAdapter.js.",
+      "connector": "sfu-group-adapter",
+      "learnedAt": "2026-12-19"
+    }
+  ]
+}
