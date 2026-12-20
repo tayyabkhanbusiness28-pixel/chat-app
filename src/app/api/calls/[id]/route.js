@@ -88,3 +88,44 @@ export async function PATCH(request, context) {
     return NextResponse.json({ error: 'Failed to update call record.' }, { status: 500 });
   }
 }
+
+export async function DELETE(request, context) {
+  try {
+    const me = await getAuthUser(request);
+    if (!me) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const { id } = await context.params;
+    const call = await findAuthorizedCall(id, String(me._id));
+    if (!call) return NextResponse.json({ error: 'Call not found.' }, { status: 404 });
+
+    const updated = await Call.findByIdAndUpdate(
+      call._id,
+      { $addToSet: { deletedBy: me._id } },
+      { new: true }
+    );
+
+    if (updated) {
+      const participantIds = new Set(
+        [
+          updated.callerId,
+          updated.receiverId,
+          ...(Array.isArray(updated.participants) ? updated.participants : []),
+        ]
+          .filter(Boolean)
+          .map((pid) => String(pid))
+      );
+      const deletedIds = new Set((updated.deletedBy || []).map((pid) => String(pid)));
+      const allDeleted =
+        participantIds.size > 0 && Array.from(participantIds).every((pid) => deletedIds.has(pid));
+
+      if (allDeleted) {
+        await Call.deleteOne({ _id: updated._id });
+      }
+    }
+
+    return NextResponse.json({ ok: true, deletedId: id });
+  } catch (err) {
+    console.error('[DELETE /api/calls/[id]]', err);
+    return NextResponse.json({ error: 'Failed to delete call record.' }, { status: 500 });
+  }
+}
