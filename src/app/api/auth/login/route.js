@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { connectDB } from '@/lib/db';
+import { connectDB, isDatabaseError } from '@/lib/db';
 import User from '@/models/User';
 import { setAuthCookie, signAuthToken } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
@@ -54,9 +54,18 @@ export async function POST(request) {
     };
 
     const res = NextResponse.json({ ok: true, user: safeUser });
-    return setAuthCookie(res, token);
+    return setAuthCookie(res, token, request);
   } catch (err) {
     console.error('[POST /api/auth/login]', err);
+    if (isDatabaseError(err)) {
+      return NextResponse.json(
+        {
+          error:
+            'Database connection failed. Ensure MONGODB_URI is set and MongoDB is reachable.',
+        },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: 'Login failed.' }, { status: 500 });
   }
 }

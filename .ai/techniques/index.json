@@ -1,7 +1,7 @@
 {
   "$schema": "mini-llm-techniques/v1",
   "version": "1.0.0",
-  "updatedAt": "2026-12-19T17:01:56.283Z",
+  "updatedAt": "2026-12-20T15:16:25.939Z",
   "techniques": [
     {
       "id": "nextjs16-cache-components-route-handlers",
@@ -94,6 +94,20 @@
       "technique": "Serve STUN/TURN iceServers from an auth-gated GET /api/calls/ice-config endpoint instead of NEXT_PUBLIC env vars so TURN credentials never leak in client bundles, and isolate group SFU room selection in src/lib/connectors/sfuAdapter.js.",
       "connector": "sfu-group-adapter",
       "learnedAt": "2026-12-19"
+    },
+    {
+      "id": "cloud-db-cookie-diagnostics",
+      "title": "Actionable DB diagnostics, 0.0.0.0 host binding, and protocol-aware auth cookies",
+      "tags": [
+        "mongodb",
+        "deployment",
+        "auth",
+        "cookies",
+        "health"
+      ],
+      "technique": "Never swallow MongooseServerSelectionError into generic 500s; use 6s serverSelectionTimeoutMS, return 503 with MONGODB_URI guidance, bind 0.0.0.0 in production server.js, and set cookie secure flag from request protocol/x-forwarded-proto.",
+      "connector": "mongodb-mongoose",
+      "learnedAt": "2026-12-20"
     }
   ]
 }

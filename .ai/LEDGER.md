@@ -15,3 +15,5 @@
 | 2026-12-19T16:54:04Z | 89ab194 | feat | Added WebRTC Audio & Video calling (Socket.IO signaling, CallModal, call logs) and polished ChatWave LeftSidebar (online strip, call preview, settings footer, mobile nav) | `webrtc-p2p-stun` | verified |
 | 2026-12-19T17:01:56Z | 89ab194 | learn | Learned technique webrtc-ice-config-and-sfu-adapter: Server-sourced STUN/TURN ice-config and SFU group call topology | `sfu-group-adapter` | verified |
 | 2026-12-19T17:01:57Z | 89ab194 | feat | Built complete WebRTC Audio & Video Calling system (webrtc-adapter, Call model & APIs, 12 call components, screen share, PiP, ICE restart, SFU group calls, /calls history) | `webrtc-p2p-stun` | verified |
+| 2026-12-20T15:16:25Z | f0ba0a9 | learn | Learned technique cloud-db-cookie-diagnostics: Actionable DB diagnostics, 0.0.0.0 host binding, and protocol-aware auth cookies | `mongodb-mongoose` | verified |
+| 2026-12-20T15:16:26Z | f0ba0a9 | fix | Fixed Registration failed 500 online error: added actionable MongoDB 503 diagnostics, 6s DB timeout, HTTPS-aware cookies, 0.0.0.0 cloud server binding, and /api/health endpoint | `mongodb-mongoose` | verified |

@@ -26,9 +26,15 @@ export default function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
+      const raw = await res.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        toast.error(data.error || 'Login failed');
+        toast.error(data.error || `Login failed (${res.status})`);
         return;
       }
       await refreshMe();

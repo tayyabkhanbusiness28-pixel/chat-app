@@ -19,10 +19,10 @@ export async function POST(request) {
     }
 
     const res = NextResponse.json({ ok: true });
-    return clearAuthCookie(res);
+    return clearAuthCookie(res, request);
   } catch (err) {
     console.error('[POST /api/auth/logout]', err);
     const res = NextResponse.json({ ok: true });
-    return clearAuthCookie(res);
+    return clearAuthCookie(res, request);
   }
 }

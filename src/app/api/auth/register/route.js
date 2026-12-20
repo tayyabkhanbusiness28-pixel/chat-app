@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { connectDB } from '@/lib/db';
+import { connectDB, isDatabaseError } from '@/lib/db';
 import User from '@/models/User';
 import Notification from '@/models/Notification';
 import { setAuthCookie, signAuthToken } from '@/lib/auth';
@@ -68,12 +68,16 @@ export async function POST(request) {
       lastSeen: new Date(),
     });
 
-    await Notification.create({
-      recipient: user._id,
-      type: 'system',
-      title: 'Welcome to ChatWave',
-      body: 'Your account is secured with HTTP-only JWT authentication.',
-    });
+    try {
+      await Notification.create({
+        recipient: user._id,
+        type: 'system',
+        title: 'Welcome to ChatWave',
+        body: 'Your account is secured with HTTP-only JWT authentication.',
+      });
+    } catch (notifErr) {
+      console.warn('[POST /api/auth/register] Welcome notification skipped:', notifErr?.message);
+    }
 
     const token = signAuthToken(user._id);
     const safeUser = {
@@ -89,9 +93,30 @@ export async function POST(request) {
     };
 
     const res = NextResponse.json({ ok: true, user: safeUser }, { status: 201 });
-    return setAuthCookie(res, token);
+    return setAuthCookie(res, token, request);
   } catch (err) {
     console.error('[POST /api/auth/register]', err);
+
+    if (err?.code === 11000) {
+      return NextResponse.json(
+        { error: 'An account with that email or username already exists.' },
+        { status: 409 }
+      );
+    }
+    if (err?.name === 'ValidationError') {
+      const firstMsg = Object.values(err.errors || {})[0]?.message || 'Invalid registration details.';
+      return NextResponse.json({ error: firstMsg }, { status: 400 });
+    }
+    if (isDatabaseError(err)) {
+      return NextResponse.json(
+        {
+          error:
+            'Database connection failed. Ensure MONGODB_URI is set (e.g. MongoDB Atlas) and network access is allowed.',
+        },
+        { status: 503 }
+      );
+    }
+
     return NextResponse.json({ error: 'Registration failed.' }, { status: 500 });
   }
 }

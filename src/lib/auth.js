@@ -11,22 +11,29 @@ import {
 
 export { COOKIE_NAME, parseCookieHeader, signAuthToken, verifyAuthToken };
 
-export function setAuthCookie(response, token) {
+function isHttpsRequest(request) {
+  if (!request) return process.env.NODE_ENV === 'production';
+  const proto = request.headers?.get?.('x-forwarded-proto');
+  if (proto) return proto.split(',')[0].trim() === 'https';
+  return request.nextUrl?.protocol === 'https:';
+}
+
+export function setAuthCookie(response, token, request = null) {
   response.cookies.set(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(request),
     path: '/',
     maxAge: TOKEN_TTL_SECONDS,
   });
   return response;
 }
 
-export function clearAuthCookie(response) {
+export function clearAuthCookie(response, request = null) {
   response.cookies.set(COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(request),
     path: '/',
     maxAge: 0,
   });
