@@ -4,7 +4,6 @@ import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useChat } from '@/hooks/useChat';
 import { useAuth } from '@/context/AuthContext';
-import NavRail from './NavRail';
 import LeftSidebar from './LeftSidebar';
 import ChatArea from './ChatArea';
 
@@ -30,7 +29,6 @@ export default function ChatWaveApp() {
     sendMessage,
   } = useChat();
 
-  const [sidebarView, setSidebarView] = useState('chats');
   const [rightOpen, setRightOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -55,22 +53,11 @@ export default function ChatWaveApp() {
   }
 
   return (
-    <div className="flex h-screen w-full gap-3 overflow-hidden bg-surface-0 p-2.5 text-ink-primary sm:gap-4 sm:p-4">
-      <NavRail
-        activeView={sidebarView}
-        onChangeView={(view) => {
-          setSidebarView(view);
-          setMobileShowChat(false);
-        }}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
-
+    <div className="flex h-screen w-full overflow-hidden bg-surface-0 text-ink-primary">
       <div className={`${mobileShowChat ? 'hidden md:flex' : 'flex'} h-full w-full md:w-auto`}>
         <LeftSidebar
           conversations={conversations}
           activeConvId={activeConvId}
-          activeView={sidebarView}
-          onChangeView={setSidebarView}
           onSelectConversation={handleSelectConv}
           onOpenNewChat={() => setNewChatOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -96,7 +83,7 @@ export default function ChatWaveApp() {
       </div>
 
       {rightOpen && activeConversation && (
-        <div className="fixed inset-y-2.5 right-2.5 z-30 flex w-[calc(100%-1.25rem)] max-w-xs lg:static lg:inset-auto lg:w-auto lg:max-w-none">
+        <div className="fixed inset-y-0 right-0 z-30 flex w-full max-w-xs lg:static lg:max-w-none">
           <RightSidebar
             conversation={activeConversation}
             currentUserId={user?._id}

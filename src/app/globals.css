@@ -2,15 +2,15 @@
 
 :root,
 [data-theme="light"] {
-  --surface-0: #EFF3FB;
+  --surface-0: #F8FAFC;
   --surface-1: #FFFFFF;
   --surface-2: #F1F5F9;
-  --border-subtle: #E2E8F0;
+  --border-subtle: #CBD5E1;
   --ink-primary: #0F172A;
-  --ink-muted: #64748B;
-  --accent-primary: #611EF4;
+  --ink-muted: #475569;
+  --accent-primary: #4F46E5;
   --accent-secondary: #0891B2;
-  --status-ok: #10B981;
+  --status-ok: #059669;
   --status-warn: #D97706;
   --status-err: #DC2626;
 }
