@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connection } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { clearAuthCookie, getAuthUser } from '@/lib/auth';
 import Notification from '@/models/Notification';
 
 export async function GET(request) {
@@ -8,7 +8,8 @@ export async function GET(request) {
   try {
     const user = await getAuthUser(request);
     if (!user) {
-      return NextResponse.json({ authenticated: false, user: null }, { status: 401 });
+      const res = NextResponse.json({ authenticated: false, user: null }, { status: 401 });
+      return clearAuthCookie(res, request);
     }
 
     const unreadNotifications = await Notification.countDocuments({

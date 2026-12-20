@@ -5,7 +5,6 @@
 
 | Timestamp (UTC) | Git | Kind | Summary | Connector / Technique | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-18T15:57:58Z | 89ab194 | learn | Learned technique turbopack-static-fs-paths: Avoid Turbopack whole-project tracing in API routes | `cli-self-test` | verified |
 | 2026-12-18T15:57:59Z | 89ab194 | feat | Initialized Mini-LLM lazy-load dev environment, fallback connectors, AI visibility, git hooks, uniform theme, and Figma UI | `cli-self-test` | verified |
 | 2026-12-18T16:24:07Z | 89ab194 | learn | Learned technique socketio-nextjs16-esm-bridge: Custom Next.js 16 server + Socket.IO in pure JS ESM | `socket-io-transport` | verified |
 | 2026-12-18T16:24:08Z | 89ab194 | feat | Built complete ChatWave real-time chat app (JS only, MongoDB, Socket.IO, JWT auth, Cloudinary/local upload fallback, shadcn/ui, dashboard) | `socket-io-transport` | verified |
@@ -20,3 +19,4 @@
 | 2026-12-20T15:40:31Z | e81f250 | fix | Added MongoDB env var alias fallback (MONGODB_URI, MONGO_URI, MONGODB_URL, MONGO_URL, DATABASE_URL) in db.js and /api/health | `mongodb-mongoose` | verified |
 | 2026-12-20T15:50:45Z | 1d678aa | learn | Learned technique vercel-erofs-mongodb-media-fallback: Bypass Vercel EROFS read-only filesystem via MongoDB MediaAsset fallback | `mongodb-media-fallback` | verified |
 | 2026-12-20T15:50:46Z | 1d678aa | fix | Fixed Vercel EROFS read-only filesystem upload error by adding MediaAsset MongoDB fallback and GET /api/media/[id] | `mongodb-media-fallback` | verified |
+| 2026-12-20T15:56:02Z | 75598ad | fix | Fixed Unauthorized stale-session trap: cleared invalid cookies in /api/auth/me, stopped proxy redirect on auth pages, trimmed JWT_SECRET, and added 401 session recovery in AuthContext | `jwt-auth` | verified |

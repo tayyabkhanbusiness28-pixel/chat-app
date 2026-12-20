@@ -42,11 +42,31 @@ export function clearAuthCookie(response, request = null) {
 
 export async function getAuthUser(request) {
   let token = null;
+
   if (request?.cookies?.get) {
     token = request.cookies.get(COOKIE_NAME)?.value || null;
-  } else {
-    const store = await cookies();
-    token = store.get(COOKIE_NAME)?.value || null;
+  }
+
+  if (!token && request?.headers?.get) {
+    const cookieHeader = request.headers.get('cookie') || '';
+    if (cookieHeader) {
+      token = parseCookieHeader(cookieHeader)[COOKIE_NAME] || null;
+    }
+    if (!token) {
+      const authHeader = request.headers.get('authorization') || '';
+      if (authHeader.startsWith('Bearer ')) {
+        token = authHeader.slice(7).trim() || null;
+      }
+    }
+  }
+
+  if (!token) {
+    try {
+      const store = await cookies();
+      token = store.get(COOKIE_NAME)?.value || null;
+    } catch {
+      token = null;
+    }
   }
 
   const userId = verifyAuthToken(token);

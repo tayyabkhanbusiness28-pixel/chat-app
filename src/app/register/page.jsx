@@ -48,7 +48,11 @@ export default function RegisterPage() {
         toast.error(data.error || `Registration failed (${res.status})`);
         return;
       }
-      await refreshMe();
+      const me = await refreshMe();
+      if (!me) {
+        toast.error('Session cookie could not be saved. Open this app directly in a standard browser tab.');
+        return;
+      }
       toast.success('Account created! Welcome to ChatWave.');
       router.push('/');
     } catch {

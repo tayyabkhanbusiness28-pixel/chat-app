@@ -4,7 +4,9 @@ export const COOKIE_NAME = 'chatwave_token';
 export const TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 function getJwtSecret() {
-  return process.env.JWT_SECRET || 'chatwave-dev-fallback-secret-change-in-prod';
+  const raw = process.env.JWT_SECRET;
+  const cleaned = typeof raw === 'string' ? raw.trim().replace(/^["']|["']$/g, '') : '';
+  return cleaned || 'chatwave-dev-fallback-secret-change-in-prod';
 }
 
 export function signAuthToken(userId) {
@@ -30,7 +32,13 @@ export function parseCookieHeader(cookieHeader = '') {
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (k) {
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
+    }
   }
   return out;
 }
