@@ -58,9 +58,9 @@
       "fallbackChain": ["socket-io-transport", "rest-polling-fallback"]
     },
     "webrtc-call": {
-      "description": "Peer-to-peer audio and video calling over Socket.IO signaling with audio-only fallback.",
+      "description": "Peer-to-peer audio and video calling over Socket.IO signaling with MongoDB REST signaling and audio-only fallbacks.",
       "primary": "webrtc-p2p-stun",
-      "fallbackChain": ["webrtc-p2p-stun", "audio-only-fallback", "safe-noop"]
+      "fallbackChain": ["webrtc-p2p-stun", "rest-call-signaling-fallback", "audio-only-fallback", "safe-noop"]
     },
     "sfu-group-call": {
       "description": "SFU-compatible group audio/video room topology (LiveKit/mediasoup) with small-group fallback.",
@@ -86,6 +86,7 @@
     "socket-io-transport": { "runtime": "universal", "entry": "src/socket/client.js", "lazy": true, "kind": "realtime" },
     "rest-polling-fallback": { "runtime": "browser", "entry": "src/hooks/useChat.js", "lazy": true, "kind": "fallback" },
     "webrtc-p2p-stun": { "runtime": "browser", "entry": "src/components/calls/CallProvider.jsx", "lazy": true, "kind": "webrtc" },
+    "rest-call-signaling-fallback": { "runtime": "node", "entry": "src/app/api/calls/signal/route.js", "lazy": true, "kind": "fallback" },
     "audio-only-fallback": { "runtime": "browser", "entry": "src/components/calls/CallProvider.jsx", "lazy": true, "kind": "fallback" },
     "sfu-group-adapter": { "runtime": "node", "entry": "src/lib/connectors/sfuAdapter.js", "lazy": true, "kind": "sfu" },
     "webrtc-small-group-fallback": { "runtime": "node", "entry": "src/lib/connectors/sfuAdapter.js", "lazy": true, "kind": "fallback" },

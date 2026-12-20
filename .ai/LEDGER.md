@@ -5,8 +5,6 @@
 
 | Timestamp (UTC) | Git | Kind | Summary | Connector / Technique | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-18T15:57:59Z | 89ab194 | feat | Initialized Mini-LLM lazy-load dev environment, fallback connectors, AI visibility, git hooks, uniform theme, and Figma UI | `cli-self-test` | verified |
-| 2026-12-18T16:24:07Z | 89ab194 | learn | Learned technique socketio-nextjs16-esm-bridge: Custom Next.js 16 server + Socket.IO in pure JS ESM | `socket-io-transport` | verified |
 | 2026-12-18T16:24:08Z | 89ab194 | feat | Built complete ChatWave real-time chat app (JS only, MongoDB, Socket.IO, JWT auth, Cloudinary/local upload fallback, shadcn/ui, dashboard) | `socket-io-transport` | verified |
 | 2026-12-19T09:40:40Z | 89ab194 | ui | Upgraded ChatWave LeftSidebar with SaaS profile card, tab unread badges, media preview icons, skeleton loading, and mobile bottom nav | `browser-console-meta` | verified |
 | 2026-12-19T16:54:04Z | 89ab194 | learn | Learned technique webrtc-permissions-policy-fallback: Allow camera/mic in Permissions-Policy with audio-only WebRTC fallback | `webrtc-p2p-stun` | verified |
@@ -20,3 +18,5 @@
 | 2026-12-20T15:50:45Z | 1d678aa | learn | Learned technique vercel-erofs-mongodb-media-fallback: Bypass Vercel EROFS read-only filesystem via MongoDB MediaAsset fallback | `mongodb-media-fallback` | verified |
 | 2026-12-20T15:50:46Z | 1d678aa | fix | Fixed Vercel EROFS read-only filesystem upload error by adding MediaAsset MongoDB fallback and GET /api/media/[id] | `mongodb-media-fallback` | verified |
 | 2026-12-20T15:56:02Z | 75598ad | fix | Fixed Unauthorized stale-session trap: cleared invalid cookies in /api/auth/me, stopped proxy redirect on auth pages, trimmed JWT_SECRET, and added 401 session recovery in AuthContext | `jwt-auth` | verified |
+| 2026-12-20T16:04:39Z | 2a91a43 | learn | Learned technique serverless-rest-webrtc-signaling-fallback: REST CallSignal fallback for WebRTC calls on serverless hosts | `rest-call-signaling-fallback` | verified |
+| 2026-12-20T16:04:40Z | 2a91a43 | fix | Fixed Socket.IO connection required for calls error on Vercel by adding CallSignal TTL model, /api/calls/signal fallback, and CallProvider polling | `rest-call-signaling-fallback` | verified |

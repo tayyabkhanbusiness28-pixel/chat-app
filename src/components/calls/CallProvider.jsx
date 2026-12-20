@@ -82,6 +82,7 @@ export function CallProvider({ children }) {
   callStateRef.current = callState;
   const groupCallRef = useRef(INITIAL_GROUP_CALL);
   groupCallRef.current = groupCall;
+  const signalDispatcherRef = useRef({});
 
   // Load webrtc-adapter client-side for cross-browser compatibility
   useEffect(() => {
@@ -251,6 +252,33 @@ export function CallProvider({ children }) {
     }
   }, []);
 
+  const emitSignal = useCallback(
+    async (event, payload, withAck = false) => {
+      if (socket && connected) {
+        if (withAck) {
+          return new Promise((resolve) => {
+            socket.emit(event, payload, resolve);
+          });
+        }
+        socket.emit(event, payload);
+        return { ok: true };
+      }
+
+      try {
+        const res = await fetch('/api/calls/signal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ event, payload }),
+        });
+        return await res.json();
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Signaling network error' };
+      }
+    },
+    [socket, connected]
+  );
+
   const createPeerConnection = useCallback(
     async (callId, conversationId, targetUserId, stream) => {
       const iceServers = await fetchIceServers();
@@ -277,8 +305,8 @@ export function CallProvider({ children }) {
       };
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && socket) {
-          socket.emit('call:ice-candidate', {
+        if (event.candidate) {
+          emitSignal('call:ice-candidate', {
             callId,
             conversationId,
             targetUserId,
@@ -307,7 +335,7 @@ export function CallProvider({ children }) {
               if (typeof pc.restartIce === 'function') pc.restartIce();
               const offer = await pc.createOffer({ iceRestart: true });
               await pc.setLocalDescription(offer);
-              socket?.emit('call:offer', {
+              emitSignal('call:offer', {
                 callId,
                 conversationId,
                 targetUserId,
@@ -323,14 +351,14 @@ export function CallProvider({ children }) {
       pcRef.current = pc;
       return pc;
     },
-    [fetchIceServers, socket]
+    [fetchIceServers, emitSignal]
   );
 
   // --- 1-to-1 Call Actions ---
   const startCall = useCallback(
     async (conversation, callType = 'audio') => {
-      if (!socket || !connected) {
-        toast.error('Socket.IO connection required for calls.');
+      if (!user?._id) {
+        toast.error('Please sign in to place a call.');
         return;
       }
       if (!conversation?._id) return;
@@ -348,13 +376,11 @@ export function CallProvider({ children }) {
         localStreamRef.current = stream;
         setLocalStream(stream);
 
-        const ack = await new Promise((resolve) => {
-          socket.emit(
-            'call:invite',
-            { conversationId: conversation._id, callType: actualType },
-            resolve
-          );
-        });
+        const ack = await emitSignal(
+          'call:invite',
+          { conversationId: conversation._id, callType: actualType },
+          true
+        );
 
         if (!ack?.ok) {
           cleanupOneToOne();
@@ -387,7 +413,7 @@ export function CallProvider({ children }) {
         ringTimeoutRef.current = setTimeout(() => {
           const cur = callStateRef.current;
           if (cur.callId === ack.callId && (cur.status === 'calling' || cur.status === 'ringing')) {
-            socket.emit('call:missed', {
+            emitSignal('call:missed', {
               callId: cur.callId,
               conversationId: cur.conversationId,
             });
@@ -400,12 +426,12 @@ export function CallProvider({ children }) {
         toast.error(err?.message || 'Microphone or camera permission denied.');
       }
     },
-    [socket, connected, user?._id, acquireMedia, cleanupOneToOne, clearRingTimeout]
+    [user?._id, acquireMedia, emitSignal, cleanupOneToOne, clearRingTimeout]
   );
 
   const acceptIncomingCall = useCallback(async () => {
     const cur = callStateRef.current;
-    if (!socket || cur.status !== 'incoming') return;
+    if (cur.status !== 'incoming') return;
 
     try {
       const { stream, actualType } = await acquireMedia(cur.callType);
@@ -422,50 +448,50 @@ export function CallProvider({ children }) {
         videoEnabled: actualType === 'video',
       }));
 
-      socket.emit('call:accept', {
+      await emitSignal('call:accept', {
         callId: cur.callId,
         conversationId: cur.conversationId,
       });
     } catch (err) {
       toast.error(err?.message || 'Could not access media devices');
-      socket.emit('call:reject', {
+      emitSignal('call:reject', {
         callId: cur.callId,
         conversationId: cur.conversationId,
         reason: 'declined',
       });
       cleanupOneToOne();
     }
-  }, [socket, acquireMedia, createPeerConnection, cleanupOneToOne]);
+  }, [acquireMedia, createPeerConnection, emitSignal, cleanupOneToOne]);
 
   const rejectIncomingCall = useCallback(() => {
     const cur = callStateRef.current;
-    if (socket && cur.callId) {
-      socket.emit('call:reject', {
+    if (cur.callId) {
+      emitSignal('call:reject', {
         callId: cur.callId,
         conversationId: cur.conversationId,
         reason: 'declined',
       });
     }
     cleanupOneToOne();
-  }, [socket, cleanupOneToOne]);
+  }, [emitSignal, cleanupOneToOne]);
 
   const endCall = useCallback(() => {
     const cur = callStateRef.current;
-    if (socket && cur.callId) {
+    if (cur.callId) {
       if (cur.status === 'calling' || cur.status === 'ringing') {
-        socket.emit('call:missed', {
+        emitSignal('call:missed', {
           callId: cur.callId,
           conversationId: cur.conversationId,
         });
       } else {
-        socket.emit('call:end', {
+        emitSignal('call:end', {
           callId: cur.callId,
           conversationId: cur.conversationId,
         });
       }
     }
     cleanupOneToOne();
-  }, [socket, cleanupOneToOne]);
+  }, [emitSignal, cleanupOneToOne]);
 
   const replaceVideoTrackOnPeers = useCallback((newTrack) => {
     if (pcRef.current) {
@@ -500,7 +526,7 @@ export function CallProvider({ children }) {
 
     if (callStateRef.current.status !== 'idle') {
       setCallState((prev) => ({ ...prev, screenSharing: false }));
-      socket?.emit('call:toggle-media', {
+      emitSignal('call:toggle-media', {
         callId: callStateRef.current.callId,
         conversationId: callStateRef.current.conversationId,
         audioEnabled: callStateRef.current.audioEnabled,
@@ -518,7 +544,7 @@ export function CallProvider({ children }) {
         screenSharing: false,
       });
     }
-  }, [replaceVideoTrackOnPeers, socket]);
+  }, [replaceVideoTrackOnPeers, emitSignal, socket]);
 
   const toggleScreenShare = useCallback(async () => {
     const isSharing = callStateRef.current.screenSharing || groupCallRef.current.screenSharing;
@@ -553,7 +579,7 @@ export function CallProvider({ children }) {
 
       if (callStateRef.current.status !== 'idle') {
         setCallState((prev) => ({ ...prev, screenSharing: true }));
-        socket?.emit('call:toggle-media', {
+        emitSignal('call:toggle-media', {
           callId: callStateRef.current.callId,
           conversationId: callStateRef.current.conversationId,
           audioEnabled: callStateRef.current.audioEnabled,
@@ -574,7 +600,7 @@ export function CallProvider({ children }) {
     } catch {
       toast.info('Screen sharing cancelled');
     }
-  }, [replaceVideoTrackOnPeers, socket, stopScreenShare]);
+  }, [replaceVideoTrackOnPeers, emitSignal, socket, stopScreenShare]);
 
   const switchCamera = useCallback(async () => {
     if (videoDevices.length < 2 || !localStreamRef.current) return;
@@ -612,14 +638,14 @@ export function CallProvider({ children }) {
       t.enabled = nextAudio;
     });
     setCallState((prev) => ({ ...prev, audioEnabled: nextAudio }));
-    socket?.emit('call:toggle-media', {
+    emitSignal('call:toggle-media', {
       callId: cur.callId,
       conversationId: cur.conversationId,
       audioEnabled: nextAudio,
       videoEnabled: cur.videoEnabled,
       screenSharing: cur.screenSharing,
     });
-  }, [socket]);
+  }, [emitSignal]);
 
   const toggleCamera = useCallback(() => {
     const stream = localStreamRef.current;
@@ -635,14 +661,14 @@ export function CallProvider({ children }) {
       t.enabled = nextVideo;
     });
     setCallState((prev) => ({ ...prev, videoEnabled: nextVideo }));
-    socket?.emit('call:toggle-media', {
+    emitSignal('call:toggle-media', {
       callId: cur.callId,
       conversationId: cur.conversationId,
       audioEnabled: cur.audioEnabled,
       videoEnabled: nextVideo,
       screenSharing: cur.screenSharing,
     });
-  }, [socket]);
+  }, [emitSignal]);
 
   // --- Group Call Actions (SFU-compatible) ---
   const createGroupPeer = useCallback(
@@ -690,7 +716,9 @@ export function CallProvider({ children }) {
   const startGroupCall = useCallback(
     async (conversation, callType = 'video') => {
       if (!socket || !connected) {
-        toast.error('Real-time connection required.');
+        toast.error(
+          'Group calls require a persistent Socket.IO/SFU server. 1-to-1 audio & video calls work automatically.'
+        );
         return;
       }
       if (!conversation?._id || !conversation.isGroup) return;
@@ -833,13 +861,11 @@ export function CallProvider({ children }) {
     });
   }, [socket]);
 
-  // --- Socket.IO Signaling Listeners ---
+  // --- Socket.IO + REST Fallback Signaling Listeners ---
   useEffect(() => {
-    if (!socket) return undefined;
-
     const onInvite = ({ callId, conversationId, callType, caller }) => {
       if (callStateRef.current.status !== 'idle' || groupCallRef.current.active) {
-        socket.emit('call:reject', { callId, conversationId, reason: 'busy' });
+        emitSignal('call:reject', { callId, conversationId, reason: 'busy' });
         return;
       }
 
@@ -859,7 +885,7 @@ export function CallProvider({ children }) {
         durationSec: 0,
       });
 
-      socket.emit('call:ringing', { callId, conversationId });
+      emitSignal('call:ringing', { callId, conversationId });
       toast.info(`Incoming ${mode} call from ${caller?.name || 'ChatWave user'}`);
     };
 
@@ -888,7 +914,7 @@ export function CallProvider({ children }) {
         peerUser: acceptedBy || prev.peerUser,
       }));
 
-      socket.emit('call:offer', {
+      emitSignal('call:offer', {
         callId,
         conversationId,
         targetUserId: targetId,
@@ -910,7 +936,7 @@ export function CallProvider({ children }) {
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
-      socket.emit('call:answer', {
+      emitSignal('call:answer', {
         callId,
         conversationId,
         targetUserId: fromUserId,
@@ -973,7 +999,24 @@ export function CallProvider({ children }) {
       }));
     };
 
-    // Group call events
+    signalDispatcherRef.current = {
+      'call:invite': onInvite,
+      'call:ringing': onRinging,
+      'call:accept': onAccept,
+      'call:offer': onOffer,
+      'call:answer': onAnswer,
+      'call:ice-candidate': onIceCandidate,
+      'call:reject': onReject,
+      'call:busy': onBusy,
+      'call:missed': onMissed,
+      'call:end': onEnd,
+      'call:toggle-media': onMediaUpdated,
+      'call:media-updated': onMediaUpdated,
+    };
+
+    if (!socket) return undefined;
+
+    // Group call events (over Socket.IO)
     const onGroupInvite = ({ conversationId, callType, caller }) => {
       if (groupCallRef.current.active || callStateRef.current.status !== 'idle') return;
       toast.info(`${caller?.name || 'Someone'} started a group ${callType} call`, {
@@ -1063,6 +1106,7 @@ export function CallProvider({ children }) {
     };
   }, [
     socket,
+    emitSignal,
     clearRingTimeout,
     createPeerConnection,
     flushPendingIce,
@@ -1070,6 +1114,37 @@ export function CallProvider({ children }) {
     joinGroupCall,
     createGroupPeer,
   ]);
+
+  // REST Signaling Polling Fallback when Socket.IO is unavailable (e.g., Vercel serverless)
+  useEffect(() => {
+    if (!user?._id || connected) return undefined;
+    let active = true;
+    const poll = async () => {
+      if (!active) return;
+      try {
+        const res = await fetch('/api/calls/signal', {
+          cache: 'no-store',
+          credentials: 'same-origin',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        for (const sig of data.signals || []) {
+          const handler = signalDispatcherRef.current[sig.event];
+          if (typeof handler === 'function') {
+            await handler(sig.payload);
+          }
+        }
+      } catch {
+        // Ignore transient network poll errors
+      }
+    };
+
+    const timer = setInterval(poll, 1200);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [user?._id, connected]);
 
   return (
     <CallContext.Provider

@@ -7,14 +7,15 @@ let socketInstance = null;
 export function getSocketClient() {
   if (typeof window === 'undefined') return null;
   if (!socketInstance) {
-    socketInstance = io({
+    const targetUrl = process.env.NEXT_PUBLIC_SOCKET_URL || undefined;
+    socketInstance = io(targetUrl, {
       path: '/socket.io',
       withCredentials: true,
       autoConnect: false,
       reconnection: true,
-      reconnectionAttempts: Infinity,
+      reconnectionAttempts: 4,
       reconnectionDelay: 1000,
-      reconnectionDelayMax: 8000,
+      reconnectionDelayMax: 5000,
     });
   }
   return socketInstance;

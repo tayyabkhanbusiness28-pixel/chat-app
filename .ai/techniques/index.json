@@ -1,7 +1,7 @@
 {
   "$schema": "mini-llm-techniques/v1",
   "version": "1.0.0",
-  "updatedAt": "2026-12-20T15:50:45.390Z",
+  "updatedAt": "2026-12-20T16:04:39.650Z",
   "techniques": [
     {
       "id": "nextjs16-cache-components-route-handlers",
@@ -122,6 +122,20 @@
       ],
       "technique": "On read-only serverless filesystems (VERCEL/EROFS), fall back from Cloudinary -> writable local disk -> MongoDB MediaAsset buffer served at /api/media/[id], and allow /api/media/ in sanitizeUrl.",
       "connector": "mongodb-media-fallback",
+      "learnedAt": "2026-12-20"
+    },
+    {
+      "id": "serverless-rest-webrtc-signaling-fallback",
+      "title": "REST CallSignal fallback for WebRTC calls on serverless hosts",
+      "tags": [
+        "webrtc",
+        "vercel",
+        "serverless",
+        "socketio",
+        "fallback"
+      ],
+      "technique": "Route 1-to-1 WebRTC signaling (call:invite/accept/offer/answer/ice/end) through a TTL-indexed MongoDB CallSignal REST endpoint (/api/calls/signal) whenever Socket.IO is unavailable.",
+      "connector": "rest-call-signaling-fallback",
       "learnedAt": "2026-12-20"
     }
   ]
