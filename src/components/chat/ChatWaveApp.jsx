@@ -53,7 +53,7 @@ export default function ChatWaveApp() {
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-surface-0 text-ink-primary">
+    <div className="flex h-screen w-full gap-3 overflow-hidden bg-surface-0 p-2.5 text-ink-primary sm:gap-4 sm:p-4">
       <div className={`${mobileShowChat ? 'hidden md:flex' : 'flex'} h-full w-full md:w-auto`}>
         <LeftSidebar
           conversations={conversations}

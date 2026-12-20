@@ -5,7 +5,6 @@
 
 | Timestamp (UTC) | Git | Kind | Summary | Connector / Technique | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19T09:40:40Z | 89ab194 | ui | Upgraded ChatWave LeftSidebar with SaaS profile card, tab unread badges, media preview icons, skeleton loading, and mobile bottom nav | `browser-console-meta` | verified |
 | 2026-12-19T16:54:04Z | 89ab194 | learn | Learned technique webrtc-permissions-policy-fallback: Allow camera/mic in Permissions-Policy with audio-only WebRTC fallback | `webrtc-p2p-stun` | verified |
 | 2026-12-19T16:54:04Z | 89ab194 | feat | Added WebRTC Audio & Video calling (Socket.IO signaling, CallModal, call logs) and polished ChatWave LeftSidebar (online strip, call preview, settings footer, mobile nav) | `webrtc-p2p-stun` | verified |
 | 2026-12-19T17:01:56Z | 89ab194 | learn | Learned technique webrtc-ice-config-and-sfu-adapter: Server-sourced STUN/TURN ice-config and SFU group call topology | `sfu-group-adapter` | verified |
@@ -20,3 +19,4 @@
 | 2026-12-20T16:04:39Z | 2a91a43 | learn | Learned technique serverless-rest-webrtc-signaling-fallback: REST CallSignal fallback for WebRTC calls on serverless hosts | `rest-call-signaling-fallback` | verified |
 | 2026-12-20T16:04:40Z | 2a91a43 | fix | Fixed Socket.IO connection required for calls error on Vercel by adding CallSignal TTL model, /api/calls/signal fallback, and CallProvider polling | `rest-call-signaling-fallback` | verified |
 | 2026-12-20T16:27:49Z | 43520ea | ui | Redesigned ChatWave UI to match reference mockup: NavRail, floating Search/Groups/People cards, green unread pills, rounded chat bubbles, and pill composer | `browser-console-meta` | verified |
+| 2026-12-20T16:33:35Z | 3cb36b5 | ui | Redesigned ChatWave UI to floating 4-panel SaaS layout: vertical indigo icon rail, Search card, split Groups & People cards with green unread pills, clean chat bubbles, and pill composer | `browser-console-meta` | verified |

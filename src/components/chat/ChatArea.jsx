@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowLeft,
+  Camera,
   Check,
   CheckCheck,
   Download,
@@ -14,6 +15,7 @@ import {
   MessageSquareCode,
   Mic,
   MoreHorizontal,
+  MoreVertical,
   Paperclip,
   Pencil,
   Phone,
@@ -75,6 +77,7 @@ export default function ChatArea({
   const bottomRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const fileInputRef = useRef(null);
+  const imageInputRef = useRef(null);
 
   useEffect(() => {
     if (micError) toast.error(micError);
@@ -93,8 +96,8 @@ export default function ChatArea({
 
   if (!conversation) {
     return (
-      <main className="chat-wallpaper hidden flex-1 flex-col items-center justify-center bg-surface-0 p-8 text-center md:flex">
-        <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-border-subtle bg-surface-1 text-accent-primary shadow-sm">
+      <main className="hidden flex-1 flex-col items-center justify-center rounded-3xl border border-border-subtle/60 bg-surface-1 p-8 text-center shadow-sm md:flex">
+        <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-accent-primary/10 text-accent-primary">
           <MessageSquareCode className="h-8 w-8" />
         </div>
         <h2 className="mt-4 text-xl font-bold tracking-tight">Welcome to ChatWave</h2>
@@ -256,10 +259,10 @@ export default function ChatArea({
     : messages;
 
   return (
-    <main className="flex h-full flex-1 flex-col bg-surface-0 min-w-0">
+    <main className="flex h-full flex-1 flex-col overflow-hidden rounded-3xl border border-border-subtle/60 bg-surface-1 shadow-sm min-w-0">
       {/* Conversation Header */}
-      <header className="flex items-center justify-between gap-3 border-b border-border-subtle bg-surface-1 px-4 py-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="flex items-center justify-between gap-3 border-b border-border-subtle/70 px-4 py-3.5 sm:px-6">
+        <div className="flex items-center gap-3.5 min-w-0">
           <Button variant="ghost" size="icon" className="md:hidden" onClick={onBackMobile}>
             <ArrowLeft className="h-4 w-4" />
           </Button>
@@ -268,9 +271,10 @@ export default function ChatArea({
             name={title}
             online={Boolean(otherUser?.isOnline)}
             showStatus={!isGroup}
+            size="md"
           />
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-ink-primary">{title}</h2>
+            <h2 className="truncate text-base font-bold text-ink-primary">{title}</h2>
             <p
               className={cn(
                 'truncate text-xs',
@@ -282,36 +286,41 @@ export default function ChatArea({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           {searchOpen && (
             <Input
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
               placeholder="Filter messages..."
-              className="h-8 w-40 text-xs sm:w-52"
+              className="h-8 w-36 text-xs sm:w-48"
             />
           )}
           <AudioCallButton conversation={conversation} />
           <VideoCallButton conversation={conversation} />
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Search messages"
-            onClick={() => {
-              setSearchOpen((s) => !s);
-              if (searchOpen) setLocalSearch('');
-            }}
+          <DropdownMenu
+            trigger={
+              <Button variant="ghost" size="icon" title="More options">
+                <MoreVertical className="h-4 w-4 text-accent-primary" />
+              </Button>
+            }
           >
-            <Search className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="icon" title="Conversation Info" onClick={onToggleRightSidebar}>
-            <Info className="h-4 w-4" />
-          </Button>
+            <DropdownItem
+              onClick={() => {
+                setSearchOpen((s) => !s);
+                if (searchOpen) setLocalSearch('');
+              }}
+            >
+              <Search className="h-3.5 w-3.5" /> {searchOpen ? 'Close Search' : 'Search Messages'}
+            </DropdownItem>
+            <DropdownItem onClick={onToggleRightSidebar}>
+              <Info className="h-3.5 w-3.5" /> Conversation Info &amp; Media
+            </DropdownItem>
+          </DropdownMenu>
         </div>
       </header>
 
       {/* Message List */}
-      <div className="chat-wallpaper flex-1 overflow-y-auto px-4 py-4 space-y-3">
+      <div className="flex-1 overflow-y-auto px-4 py-5 space-y-3 sm:px-6">
         {loadingMsgs && (
           <div className="flex items-center justify-center py-8 text-xs text-ink-muted">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading messages...
@@ -364,20 +373,21 @@ export default function ChatArea({
           return (
             <div
               key={msg._id}
-              className={cn('group flex items-end gap-2', isMine ? 'justify-end' : 'justify-start')}
+              className={cn('group flex flex-col', isMine ? 'items-end' : 'items-start')}
             >
-              {!isMine && isGroup && (
-                <Avatar src={msg.sender?.avatar} name={msg.sender?.name} size="sm" />
-              )}
-
-              <div
-                className={cn(
-                  'relative max-w-[82%] sm:max-w-[68%] rounded-2xl px-3.5 py-2.5 shadow-xs',
-                  isMine
-                    ? 'rounded-br-sm bg-accent-primary text-white'
-                    : 'rounded-bl-sm border border-border-subtle bg-surface-1 text-ink-primary'
+              <div className={cn('flex items-end gap-2 max-w-[84%] sm:max-w-[68%]')}>
+                {!isMine && isGroup && (
+                  <Avatar src={msg.sender?.avatar} name={msg.sender?.name} size="sm" />
                 )}
-              >
+
+                <div
+                  className={cn(
+                    'relative rounded-2xl px-4 py-2.5 shadow-2xs',
+                    isMine
+                      ? 'bg-accent-primary text-white'
+                      : 'bg-surface-2 text-ink-primary'
+                  )}
+                >
                 {/* Hover Actions */}
                 {!msg.deletedForEveryone && (
                   <div
@@ -538,25 +548,6 @@ export default function ChatArea({
                   </p>
                 )}
 
-                {/* Footer: timestamp + edited + ticks */}
-                <div
-                  className={cn(
-                    'mt-1 flex items-center justify-end gap-1 text-[10px]',
-                    isMine ? 'text-white/75' : 'text-ink-muted'
-                  )}
-                >
-                  {msg.isEdited && !msg.deletedForEveryone && <span>(edited)</span>}
-                  <span>{formatMessageTime(msg.createdAt)}</span>
-                  {isMine &&
-                    (isRead ? (
-                      <CheckCheck className="h-3.5 w-3.5 text-cyan-200" />
-                    ) : isDelivered ? (
-                      <CheckCheck className="h-3.5 w-3.5" />
-                    ) : (
-                      <Check className="h-3.5 w-3.5" />
-                    ))}
-                </div>
-
                 {/* Reactions */}
                 {Object.keys(reactionGroups).length > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1">
@@ -572,6 +563,26 @@ export default function ChatArea({
                     ))}
                   </div>
                 )}
+              </div>
+              </div>
+
+              {/* Clean external timestamp + read status */}
+              <div
+                className={cn(
+                  'mt-1 flex items-center gap-1 px-1 text-[10px] text-ink-muted',
+                  isMine ? 'justify-end' : 'justify-start'
+                )}
+              >
+                {msg.isEdited && !msg.deletedForEveryone && <span>(edited) ·</span>}
+                <span>{formatMessageTime(msg.createdAt)}</span>
+                {isMine &&
+                  (isRead ? (
+                    <CheckCheck className="h-3.5 w-3.5 text-accent-primary" />
+                  ) : isDelivered ? (
+                    <CheckCheck className="h-3.5 w-3.5 text-ink-muted" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5 text-ink-muted" />
+                  ))}
               </div>
             </div>
           );
@@ -609,25 +620,16 @@ export default function ChatArea({
       {/* Composer */}
       <form
         onSubmit={handleSend}
-        className="relative flex items-center gap-2 border-t border-border-subtle bg-surface-1 px-3 py-2.5 sm:px-4"
+        className="relative flex items-center gap-2.5 bg-surface-1 px-4 pb-4 pt-2 sm:px-6"
       >
         {showEmoji && (
-          <div className="absolute bottom-14 left-3 z-40">
+          <div className="absolute bottom-16 right-16 z-40">
             <EmojiPickerPopover
               onSelect={(emoji) => setText((t) => `${t}${emoji}`)}
               onClose={() => setShowEmoji(false)}
             />
           </div>
         )}
-
-        <Button
-          variant="ghost"
-          size="icon"
-          title="Emoji"
-          onClick={() => setShowEmoji((s) => !s)}
-        >
-          <Smile className="h-5 w-5" />
-        </Button>
 
         <input
           ref={fileInputRef}
@@ -636,23 +638,21 @@ export default function ChatArea({
           className="hidden"
           onChange={handleFileUpload}
         />
-        <Button
-          variant="ghost"
-          size="icon"
-          title="Attach Image, Video, or Document"
-          disabled={uploading}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {uploading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Paperclip className="h-5 w-5" />}
-        </Button>
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*,video/*"
+          className="hidden"
+          onChange={handleFileUpload}
+        />
 
         {recording ? (
-          <div className="flex flex-1 items-center justify-between rounded-xl border border-status-err/40 bg-status-err/10 px-3 py-1.5 text-xs">
+          <div className="flex flex-1 items-center justify-between rounded-2xl border border-status-err/40 bg-status-err/10 px-4 py-2.5 text-xs">
             <span className="flex items-center gap-2 font-mono text-status-err">
               <span className="h-2 w-2 animate-pulse rounded-full bg-status-err" />
               Recording {duration}s...
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               <Button variant="ghost" size="sm" onClick={cancelRecording}>
                 Cancel
               </Button>
@@ -663,24 +663,74 @@ export default function ChatArea({
           </div>
         ) : (
           <>
-            <Input
-              value={text}
-              onChange={(e) => handleTextChange(e.target.value)}
-              placeholder={editingMsg ? 'Edit your message...' : 'Type a message...'}
-              className="flex-1"
-            />
+            <div className="flex flex-1 items-center gap-1.5 rounded-2xl bg-surface-2 px-3 py-1.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Attach File or Document"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="h-8 w-8 shrink-0 text-ink-muted hover:text-ink-primary"
+              >
+                {uploading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Paperclip className="h-4 w-4" />
+                )}
+              </Button>
+
+              <Input
+                value={text}
+                onChange={(e) => handleTextChange(e.target.value)}
+                placeholder={editingMsg ? 'Edit your message...' : 'Type your message here...'}
+                className="h-8 flex-1 border-none bg-transparent px-1 text-sm shadow-none focus-visible:ring-0"
+              />
+
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Pick Emoji"
+                onClick={() => setShowEmoji((s) => !s)}
+                className="h-8 w-8 shrink-0 text-ink-muted hover:text-accent-primary"
+              >
+                <Smile className="h-4 w-4" />
+              </Button>
+
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Send Photo or Video"
+                disabled={uploading}
+                onClick={() => imageInputRef.current?.click()}
+                className="h-8 w-8 shrink-0 text-ink-muted hover:text-accent-primary"
+              >
+                <Camera className="h-4 w-4" />
+              </Button>
+            </div>
+
             {text.trim() ? (
-              <Button type="submit" disabled={sending} size="icon" title="Send">
-                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              <Button
+                type="submit"
+                disabled={sending}
+                size="icon"
+                title="Send Message"
+                className="h-11 w-11 shrink-0 rounded-2xl shadow-sm"
+              >
+                {sending ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Send className="h-5 w-5" />
+                )}
               </Button>
             ) : (
               <Button
-                variant="secondary"
+                type="button"
                 size="icon"
                 title="Record Voice Message"
                 onClick={startRecording}
+                className="h-11 w-11 shrink-0 rounded-2xl shadow-sm"
               >
-                <Mic className="h-4 w-4 text-accent-secondary" />
+                <Mic className="h-5 w-5" />
               </Button>
             )}
           </>
