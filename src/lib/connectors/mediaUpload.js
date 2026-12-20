@@ -1,8 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { connectDB } from '../db.js';
+import MediaAsset from '../../models/MediaAsset.js';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
+const MAX_MONGO_FALLBACK_BYTES = 10 * 1024 * 1024; // Safe under 16 MB BSON limit
 
 const ALLOWED_MIME_TYPES = new Map([
   ['image/jpeg', { ext: 'jpg', kind: 'image' }],
@@ -29,19 +32,31 @@ const ALLOWED_MIME_TYPES = new Map([
   ],
 ]);
 
-function hasCloudinaryConfig() {
-  return Boolean(
-    process.env.CLOUDINARY_CLOUD_NAME &&
-      process.env.CLOUDINARY_API_KEY &&
-      process.env.CLOUDINARY_API_SECRET
-  );
+function cleanEnv(val) {
+  return typeof val === 'string' ? val.trim().replace(/^["']|["']$/g, '') : '';
+}
+
+function getCloudinaryConfig() {
+  const cloudName = cleanEnv(process.env.CLOUDINARY_CLOUD_NAME);
+  const apiKey = cleanEnv(process.env.CLOUDINARY_API_KEY);
+  const apiSecret = cleanEnv(process.env.CLOUDINARY_API_SECRET);
+  if (!cloudName || !apiKey || !apiSecret) return null;
+  return { cloudName, apiKey, apiSecret };
 }
 
 /**
- * Validates and uploads media via Cloudinary primary connector, falling back
- * to randomized local storage in public/uploads/ when Cloudinary is unconfigured or unreachable.
+ * Uploads media via fallback chain:
+ * 1) Cloudinary (primary)
+ * 2) Local writable disk in public/uploads/ (when not on read-only serverless FS)
+ * 3) MongoDB MediaAsset storage served via /api/media/:id (works on Vercel EROFS)
  */
-export async function uploadMediaWithFallback({ buffer, mimeType, originalName, folder = 'chatwave' }) {
+export async function uploadMediaWithFallback({
+  buffer,
+  mimeType,
+  originalName,
+  folder = 'chatwave',
+  uploadedBy = null,
+}) {
   const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
   const rule = ALLOWED_MIME_TYPES.get(cleanMime);
   if (!rule) {
@@ -56,13 +71,15 @@ export async function uploadMediaWithFallback({ buffer, mimeType, originalName, 
 
   const safeOriginalName = path.basename(String(originalName || `file.${rule.ext}`)).slice(0, 120);
 
-  if (hasCloudinaryConfig()) {
+  // 1. Primary: Cloudinary
+  const cloudCfg = getCloudinaryConfig();
+  if (cloudCfg) {
     try {
       const { v2: cloudinary } = await import('cloudinary');
       cloudinary.config({
-        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-        api_key: process.env.CLOUDINARY_API_KEY,
-        api_secret: process.env.CLOUDINARY_API_SECRET,
+        cloud_name: cloudCfg.cloudName,
+        api_key: cloudCfg.apiKey,
+        api_secret: cloudCfg.apiSecret,
         secure: true,
       });
 
@@ -92,22 +109,62 @@ export async function uploadMediaWithFallback({ buffer, mimeType, originalName, 
         name: safeOriginalName,
       };
     } catch (err) {
-      console.warn('[mediaUpload] Cloudinary upload failed, activating local fallback:', err?.message);
+      console.warn('[mediaUpload] Cloudinary upload failed, falling back:', err?.message);
     }
   }
 
-  const uploadsDir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', 'uploads');
-  await fs.mkdir(uploadsDir, { recursive: true });
-  const fileId = `${Date.now()}-${crypto.randomUUID()}.${rule.ext}`;
-  const dest = path.join(/*turbopackIgnore: true*/ uploadsDir, fileId);
-  await fs.writeFile(dest, buffer);
+  // 2. Secondary: Writable local disk (skip directly on Vercel read-only filesystem)
+  if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    try {
+      const uploadsDir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', 'uploads');
+      await fs.mkdir(uploadsDir, { recursive: true });
+      const fileId = `${Date.now()}-${crypto.randomUUID()}.${rule.ext}`;
+      const dest = path.join(/*turbopackIgnore: true*/ uploadsDir, fileId);
+      await fs.writeFile(dest, buffer);
 
+      return {
+        ok: true,
+        provider: 'local-upload-fallback',
+        usedFallback: true,
+        url: `/uploads/${fileId}`,
+        publicId: fileId,
+        kind: rule.kind,
+        mimeType: cleanMime,
+        size: buffer.length,
+        name: safeOriginalName,
+      };
+    } catch (fsErr) {
+      const code = fsErr?.code || '';
+      if (code !== 'EROFS' && code !== 'EACCES' && code !== 'EPERM') {
+        console.warn('[mediaUpload] Local disk fallback failed, trying MongoDB:', fsErr?.message);
+      }
+    }
+  }
+
+  // 3. Serverless / Read-Only FS Fallback: MongoDB MediaAsset
+  if (buffer.length > MAX_MONGO_FALLBACK_BYTES) {
+    throw new Error(
+      'File exceeds 10 MB serverless fallback limit. Configure Cloudinary env vars for larger files.'
+    );
+  }
+
+  await connectDB();
+  const asset = await MediaAsset.create({
+    name: safeOriginalName,
+    mimeType: cleanMime,
+    kind: rule.kind,
+    size: buffer.length,
+    data: buffer,
+    uploadedBy: uploadedBy || null,
+  });
+
+  const assetId = String(asset._id);
   return {
     ok: true,
-    provider: 'local-upload-fallback',
+    provider: 'mongodb-media-fallback',
     usedFallback: true,
-    url: `/uploads/${fileId}`,
-    publicId: fileId,
+    url: `/api/media/${assetId}`,
+    publicId: assetId,
     kind: rule.kind,
     mimeType: cleanMime,
     size: buffer.length,

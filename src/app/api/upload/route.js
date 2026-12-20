@@ -31,6 +31,7 @@ export async function POST(request) {
       mimeType: file.type,
       originalName: file.name,
       folder: 'chatwave',
+      uploadedBy: me._id,
     });
 
     return NextResponse.json({ ok: true, file: uploaded }, { status: 201 });

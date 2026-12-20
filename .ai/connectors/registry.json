@@ -43,9 +43,9 @@
       "fallbackChain": ["ai-entrypoint-sync", "safe-noop"]
     },
     "media-upload": {
-      "description": "Uploads images, videos, documents, and voice notes to Cloudinary with local disk fallback.",
+      "description": "Uploads images, videos, documents, and voice notes to Cloudinary with local disk and MongoDB MediaAsset fallbacks.",
       "primary": "cloudinary-upload",
-      "fallbackChain": ["cloudinary-upload", "local-upload-fallback"]
+      "fallbackChain": ["cloudinary-upload", "local-upload-fallback", "mongodb-media-fallback"]
     },
     "database": {
       "description": "Connects and caches MongoDB Mongoose connection across route handlers and Socket.IO.",
@@ -81,6 +81,7 @@
     "ai-entrypoint-sync": { "runtime": "node", "entry": "scripts/env/connectors/ai-sync.mjs", "lazy": true, "kind": "ai-visibility" },
     "cloudinary-upload": { "runtime": "node", "entry": "src/lib/connectors/mediaUpload.js", "lazy": true, "kind": "storage" },
     "local-upload-fallback": { "runtime": "node", "entry": "src/lib/connectors/mediaUpload.js", "lazy": true, "kind": "fallback" },
+    "mongodb-media-fallback": { "runtime": "node", "entry": "src/lib/connectors/mediaUpload.js", "lazy": true, "kind": "fallback" },
     "mongodb-mongoose": { "runtime": "node", "entry": "src/lib/db.js", "lazy": true, "kind": "database" },
     "socket-io-transport": { "runtime": "universal", "entry": "src/socket/client.js", "lazy": true, "kind": "realtime" },
     "rest-polling-fallback": { "runtime": "browser", "entry": "src/hooks/useChat.js", "lazy": true, "kind": "fallback" },

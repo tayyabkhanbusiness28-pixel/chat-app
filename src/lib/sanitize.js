@@ -24,7 +24,7 @@ export function sanitizeUrl(url) {
   if (typeof url !== 'string') return '';
   const trimmed = url.trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('/uploads/')) return trimmed;
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/api/media/')) return trimmed;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
