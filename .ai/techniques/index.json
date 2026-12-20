@@ -1,7 +1,7 @@
 {
   "$schema": "mini-llm-techniques/v1",
   "version": "1.0.0",
-  "updatedAt": "2026-12-20T15:16:25.939Z",
+  "updatedAt": "2026-12-20T15:50:45.390Z",
   "techniques": [
     {
       "id": "nextjs16-cache-components-route-handlers",
@@ -107,6 +107,21 @@
       ],
       "technique": "Never swallow MongooseServerSelectionError into generic 500s; use 6s serverSelectionTimeoutMS, return 503 with MONGODB_URI guidance, bind 0.0.0.0 in production server.js, and set cookie secure flag from request protocol/x-forwarded-proto.",
       "connector": "mongodb-mongoose",
+      "learnedAt": "2026-12-20"
+    },
+    {
+      "id": "vercel-erofs-mongodb-media-fallback",
+      "title": "Bypass Vercel EROFS read-only filesystem via MongoDB MediaAsset fallback",
+      "tags": [
+        "vercel",
+        "erofs",
+        "upload",
+        "cloudinary",
+        "mongodb",
+        "fallback"
+      ],
+      "technique": "On read-only serverless filesystems (VERCEL/EROFS), fall back from Cloudinary -> writable local disk -> MongoDB MediaAsset buffer served at /api/media/[id], and allow /api/media/ in sanitizeUrl.",
+      "connector": "mongodb-media-fallback",
       "learnedAt": "2026-12-20"
     }
   ]
