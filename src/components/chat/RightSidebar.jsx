@@ -90,7 +90,7 @@ export default function RightSidebar({
   }
 
   return (
-    <aside className="flex h-full w-full flex-col border-l border-border-subtle bg-surface-1 lg:w-80 shrink-0">
+    <aside className="flex h-full w-full flex-col overflow-hidden rounded-3xl border border-border-subtle bg-surface-1 shadow-xs lg:w-80 shrink-0">
       <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
         <span className="text-sm font-semibold">
           {isGroup ? 'Group Details' : 'Contact Info'}
