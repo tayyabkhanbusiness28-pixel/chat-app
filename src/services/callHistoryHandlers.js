@@ -6,6 +6,7 @@ import Call from '@/models/Call';
 import CallHistory from '@/models/CallHistory';
 import Conversation from '@/models/Conversation';
 import {
+  clearCallHistoryForUser,
   deleteCallHistoryForUser,
   findAuthorizedCallRecord,
   listCallHistory,
@@ -182,5 +183,18 @@ export async function handleDeleteCallRecord(request, context) {
   } catch (err) {
     console.error('[DELETE call history]', err);
     return NextResponse.json({ error: 'Failed to delete call record.' }, { status: 500 });
+  }
+}
+
+export async function handleClearCallHistory(request) {
+  const me = await getAuthUser(request);
+  if (!me) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+  try {
+    const result = await clearCallHistoryForUser(me._id);
+    return NextResponse.json(result);
+  } catch (err) {
+    console.error('[DELETE clear call history]', err);
+    return NextResponse.json({ error: 'Failed to clear call history.' }, { status: 500 });
   }
 }

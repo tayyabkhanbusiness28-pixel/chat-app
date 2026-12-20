@@ -3,9 +3,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { MessageSquareCode, User, AtSign, Mail, Lock, Loader2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
+import { registerSchema } from '@/lib/validators';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,9 +16,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 export default function RegisterPage() {
   const router = useRouter();
   const { refreshMe } = useAuth();
-  const [form, setForm] = useState({ name: '', username: '', email: '', password: '' });
-  const [submitting, setSubmitting] = useState(false);
   const [dbWarning, setDbWarning] = useState('');
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(registerSchema),
+    defaultValues: { name: '', username: '', email: '', password: '' },
+  });
 
   useEffect(() => {
     fetch('/api/health', { cache: 'no-store' })
@@ -28,14 +38,12 @@ export default function RegisterPage() {
       .catch(() => {});
   }, []);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setSubmitting(true);
+  async function onSubmit(values) {
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(values),
       });
       const raw = await res.text();
       let data = {};
@@ -57,8 +65,6 @@ export default function RegisterPage() {
       router.push('/');
     } catch {
       toast.error('Network error during registration.');
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -81,33 +87,27 @@ export default function RegisterPage() {
               <span>{dbWarning}</span>
             </div>
           )}
-          <form onSubmit={handleSubmit} className="space-y-3.5">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5">
             <div className="space-y-1">
               <label className="text-xs font-medium text-ink-muted">Full Name</label>
               <div className="relative">
                 <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
-                <Input
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Alex Rivera"
-                  className="pl-9"
-                />
+                <Input placeholder="Alex Rivera" className="pl-9" {...register('name')} />
               </div>
+              {errors.name && (
+                <p className="text-[11px] text-status-err">{errors.name.message}</p>
+              )}
             </div>
 
             <div className="space-y-1">
               <label className="text-xs font-medium text-ink-muted">Username</label>
               <div className="relative">
                 <AtSign className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
-                <Input
-                  required
-                  value={form.username}
-                  onChange={(e) => setForm({ ...form, username: e.target.value })}
-                  placeholder="alex_rivera"
-                  className="pl-9"
-                />
+                <Input placeholder="alex_rivera" className="pl-9" {...register('username')} />
               </div>
+              {errors.username && (
+                <p className="text-[11px] text-status-err">{errors.username.message}</p>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -116,13 +116,14 @@ export default function RegisterPage() {
                 <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
                 <Input
                   type="email"
-                  required
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
                   placeholder="alex@example.com"
                   className="pl-9"
+                  {...register('email')}
                 />
               </div>
+              {errors.email && (
+                <p className="text-[11px] text-status-err">{errors.email.message}</p>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -131,19 +132,19 @@ export default function RegisterPage() {
                 <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
                 <Input
                   type="password"
-                  required
-                  minLength={6}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
                   placeholder="••••••••"
                   className="pl-9"
+                  {...register('password')}
                 />
               </div>
+              {errors.password && (
+                <p className="text-[11px] text-status-err">{errors.password.message}</p>
+              )}
             </div>
 
-            <Button type="submit" disabled={submitting} className="mt-1 w-full">
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {submitting ? 'Creating account...' : 'Create Account'}
+            <Button type="submit" disabled={isSubmitting} className="mt-1 w-full">
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isSubmitting ? 'Creating account...' : 'Create Account'}
             </Button>
           </form>
 

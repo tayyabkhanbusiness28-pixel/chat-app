@@ -113,7 +113,49 @@ export async function uploadMediaWithFallback({
     }
   }
 
-  // 2. Secondary: Writable local disk (skip directly on Vercel read-only filesystem)
+  // 2. Secondary: UploadThing v7 API when UPLOADTHING_TOKEN is configured
+  const utToken = cleanEnv(process.env.UPLOADTHING_TOKEN);
+  if (utToken) {
+    try {
+      const prepRes = await fetch('https://api.uploadthing.com/v7/prepareUpload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-uploadthing-api-key': utToken,
+        },
+        body: JSON.stringify({
+          fileName: safeOriginalName,
+          fileSize: buffer.length,
+          fileType: cleanMime,
+        }),
+      });
+      if (prepRes.ok) {
+        const prep = await prepRes.json();
+        if (prep?.url && prep?.key) {
+          const fd = new FormData();
+          fd.append('file', new Blob([buffer], { type: cleanMime }), safeOriginalName);
+          const putRes = await fetch(prep.url, { method: 'PUT', body: fd });
+          if (putRes.ok) {
+            return {
+              ok: true,
+              provider: 'uploadthing-upload',
+              usedFallback: true,
+              url: prep.fileUrl || `https://utfs.io/f/${prep.key}`,
+              publicId: prep.key,
+              kind: rule.kind,
+              mimeType: cleanMime,
+              size: buffer.length,
+              name: safeOriginalName,
+            };
+          }
+        }
+      }
+    } catch (utErr) {
+      console.warn('[mediaUpload] UploadThing fallback skipped:', utErr?.message);
+    }
+  }
+
+  // 3. Tertiary: Writable local disk (skip directly on Vercel read-only filesystem)
   if (!process.env.VERCEL && !process.env.AWS_LAMBDA_FUNCTION_NAME) {
     try {
       const uploadsDir = path.join(/*turbopackIgnore: true*/ process.cwd(), 'public', 'uploads');

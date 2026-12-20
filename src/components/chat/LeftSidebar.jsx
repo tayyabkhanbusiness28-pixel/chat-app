@@ -1,12 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Archive,
   Bell,
   Check,
   CheckCheck,
+  CircleDot,
   FileText,
   Home,
   Image as ImageIcon,
@@ -33,12 +34,21 @@ import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useSocket } from '@/context/SocketContext';
+import { useChatStore } from '@/store/useChatStore';
 import { cn, formatConversationTime } from '@/lib/utils';
 import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Tabs } from '@/components/ui/tabs';
 import { DropdownItem, DropdownMenu } from '@/components/ui/dropdown-menu';
+
+const SIDEBAR_TABS = [
+  { value: 'all', label: 'All' },
+  { value: 'direct', label: 'Direct' },
+  { value: 'groups', label: 'Groups' },
+  { value: 'archived', label: 'Archived' },
+];
 
 const MESSAGE_PREVIEW_ICONS = {
   image: { icon: ImageIcon, label: 'Photo' },
@@ -82,21 +92,50 @@ export default function LeftSidebar({
 }) {
   const { user, logout, unreadNotifications, setUnreadNotifications } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const { connected } = useSocket();
+  const { socket, connected } = useSocket();
+  const sidebarTab = useChatStore((s) => s.sidebarTab);
+  const setSidebarTab = useChatStore((s) => s.setSidebarTab);
+  const unseenStatusCount = useChatStore((s) => s.unseenStatusCount);
+  const setUnseenStatusCount = useChatStore((s) => s.setUnseenStatusCount);
 
-  const [railView, setRailView] = useState('chats'); // 'chats' | 'archived'
   const [search, setSearch] = useState('');
   const [notifList, setNotifList] = useState([]);
   const [showNotifs, setShowNotifs] = useState(false);
 
-  const { groupConvs, peopleConvs, archivedConvs } = useMemo(() => {
+  useEffect(() => {
+    if (!user?._id) return undefined;
+    const syncUnseenStatuses = () => {
+      fetch('/api/statuses', { cache: 'no-store', credentials: 'same-origin' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.ok) setUnseenStatusCount(d.unseenTotal || 0);
+        })
+        .catch(() => {});
+    };
+    syncUnseenStatuses();
+    if (!socket) return undefined;
+    socket.on('status:new', syncUnseenStatuses);
+    socket.on('status:viewed', syncUnseenStatuses);
+    socket.on('status:deleted', syncUnseenStatuses);
+    return () => {
+      socket.off('status:new', syncUnseenStatuses);
+      socket.off('status:viewed', syncUnseenStatuses);
+      socket.off('status:deleted', syncUnseenStatuses);
+    };
+  }, [user?._id, socket, setUnseenStatusCount]);
+
+  const { groupConvs, peopleConvs, archivedConvs, onlineUsers } = useMemo(() => {
     const q = search.trim().toLowerCase();
     const groups = [];
     const people = [];
     const archived = [];
+    const online = [];
 
     for (const conv of conversations || []) {
       const meta = resolveConversationMeta(conv, user?._id);
+      if (!conv.isGroup && !conv.isArchived && meta.online) {
+        online.push({ convId: conv._id, name: meta.name, avatar: meta.avatar });
+      }
       const preview = conv.lastMessage?.content || '';
       const matches =
         !q || meta.name.toLowerCase().includes(q) || preview.toLowerCase().includes(q);
@@ -107,7 +146,7 @@ export default function LeftSidebar({
       else people.push(conv);
     }
 
-    return { groupConvs: groups, peopleConvs: people, archivedConvs: archived };
+    return { groupConvs: groups, peopleConvs: people, archivedConvs: archived, onlineUsers: online };
   }, [conversations, search, user?._id]);
 
   async function toggleConvFlag(convId, action) {
@@ -303,19 +342,32 @@ export default function LeftSidebar({
             <button
               type="button"
               title="Chats"
-              onClick={() => setRailView('chats')}
+              onClick={() => setSidebarTab('all')}
               className={cn(
                 'relative flex h-11 w-full items-center justify-center transition-all cursor-pointer',
-                railView === 'chats'
+                sidebarTab !== 'archived'
                   ? 'bg-white/15 text-white'
                   : 'text-white/75 hover:bg-white/10 hover:text-white'
               )}
             >
-              {railView === 'chats' && (
+              {sidebarTab !== 'archived' && (
                 <span className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-white" />
               )}
               <MessageSquare className="h-5 w-5" />
             </button>
+
+            <Link
+              href="/status"
+              title="Status Updates"
+              className="relative flex h-11 w-full items-center justify-center text-white/75 transition-all hover:bg-white/10 hover:text-white"
+            >
+              <CircleDot className="h-5 w-5" />
+              {unseenStatusCount > 0 && (
+                <span className="absolute right-3.5 top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-status-ok px-1 text-[9px] font-bold text-white">
+                  {unseenStatusCount}
+                </span>
+              )}
+            </Link>
 
             <div className="relative flex w-full justify-center">
               <button
@@ -375,15 +427,15 @@ export default function LeftSidebar({
             <button
               type="button"
               title="Archived Chats"
-              onClick={() => setRailView((v) => (v === 'archived' ? 'chats' : 'archived'))}
+              onClick={() => setSidebarTab(sidebarTab === 'archived' ? 'all' : 'archived')}
               className={cn(
                 'relative flex h-11 w-full items-center justify-center transition-all cursor-pointer',
-                railView === 'archived'
+                sidebarTab === 'archived'
                   ? 'bg-white/15 text-white'
                   : 'text-white/75 hover:bg-white/10 hover:text-white'
               )}
             >
-              {railView === 'archived' && (
+              {sidebarTab === 'archived' && (
                 <span className="absolute right-0 top-2 bottom-2 w-1 rounded-l-full bg-white" />
               )}
               <Archive className="h-5 w-5" />
@@ -478,14 +530,39 @@ export default function LeftSidebar({
           </Button>
         </div>
 
-        {railView === 'archived' ? (
+        {/* All / Direct / Groups / Archived Filter Tabs */}
+        <Tabs tabs={SIDEBAR_TABS} value={sidebarTab} onChange={setSidebarTab} />
+
+        {/* Live Online Users Strip */}
+        {onlineUsers.length > 0 && sidebarTab !== 'archived' && (
+          <div className="flex items-center gap-2 overflow-x-auto rounded-2xl border border-border-subtle/60 bg-surface-1 px-3 py-2 shadow-sm">
+            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-status-ok">
+              Online ({onlineUsers.length})
+            </span>
+            <div className="flex items-center gap-1.5">
+              {onlineUsers.slice(0, 8).map((u) => (
+                <button
+                  key={u.convId}
+                  type="button"
+                  onClick={() => onSelectConversation(u.convId)}
+                  title={`Chat with ${u.name}`}
+                  className="shrink-0 rounded-full transition-transform hover:scale-105 cursor-pointer"
+                >
+                  <Avatar src={u.avatar} name={u.name} online showStatus size="sm" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {sidebarTab === 'archived' ? (
           /* Archived Chats Card */
           <div className="flex min-h-0 flex-1 flex-col rounded-3xl border border-border-subtle/60 bg-surface-1 p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base font-bold text-ink-primary">Archived</h2>
               <button
                 type="button"
-                onClick={() => setRailView('chats')}
+                onClick={() => setSidebarTab('all')}
                 className="text-xs font-medium text-accent-primary hover:underline cursor-pointer"
               >
                 Back to Chats
@@ -496,6 +573,48 @@ export default function LeftSidebar({
                 <p className="py-10 text-center text-xs text-ink-muted">No archived chats.</p>
               ) : (
                 archivedConvs.map(renderConversationRow)
+              )}
+            </ScrollArea>
+          </div>
+        ) : sidebarTab === 'direct' ? (
+          <div className="flex min-h-0 flex-1 flex-col rounded-3xl border border-border-subtle/60 bg-surface-1 p-4 shadow-sm">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="text-base font-bold tracking-tight text-ink-primary">Direct Chats</h2>
+              <button
+                type="button"
+                onClick={onOpenNewChat}
+                title="Start Direct Chat"
+                className="rounded-lg p-1 text-ink-muted transition-colors hover:bg-surface-2 hover:text-accent-primary cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+            <ScrollArea className="flex-1 space-y-1 pr-1">
+              {peopleConvs.length === 0 ? (
+                <p className="py-8 text-center text-xs text-ink-muted">No direct conversations.</p>
+              ) : (
+                peopleConvs.map(renderConversationRow)
+              )}
+            </ScrollArea>
+          </div>
+        ) : sidebarTab === 'groups' ? (
+          <div className="flex min-h-0 flex-1 flex-col rounded-3xl border border-border-subtle/60 bg-surface-1 p-4 shadow-sm">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="text-base font-bold tracking-tight text-ink-primary">Groups</h2>
+              <button
+                type="button"
+                onClick={onOpenNewChat}
+                title="Create Group"
+                className="rounded-lg p-1 text-ink-muted transition-colors hover:bg-surface-2 hover:text-accent-primary cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+            <ScrollArea className="flex-1 space-y-1 pr-1">
+              {groupConvs.length === 0 ? (
+                <p className="py-8 text-center text-xs text-ink-muted">No group conversations.</p>
+              ) : (
+                groupConvs.map(renderConversationRow)
               )}
             </ScrollArea>
           </div>
@@ -561,24 +680,24 @@ export default function LeftSidebar({
 
         {/* Mobile Bottom Navigation */}
         <nav className="grid grid-cols-5 rounded-2xl bg-accent-primary px-1 py-1.5 text-white shadow-md md:hidden">
-          <Link
-            href="/dashboard"
-            className="flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium text-white/80"
-          >
-            <Home className="h-4 w-4" />
-            Home
-          </Link>
           <button
             type="button"
-            onClick={() => setRailView('chats')}
+            onClick={() => setSidebarTab('all')}
             className={cn(
               'flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium cursor-pointer',
-              railView === 'chats' ? 'text-white font-semibold' : 'text-white/75'
+              sidebarTab !== 'archived' ? 'text-white font-semibold' : 'text-white/75'
             )}
           >
             <MessageSquare className="h-4 w-4" />
             Chats
           </button>
+          <Link
+            href="/status"
+            className="relative flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium text-white/80"
+          >
+            <CircleDot className="h-4 w-4" />
+            Status
+          </Link>
           <Link
             href="/calls"
             className="flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium text-white/80"
@@ -586,17 +705,13 @@ export default function LeftSidebar({
             <PhoneCall className="h-4 w-4" />
             Calls
           </Link>
-          <button
-            type="button"
-            onClick={() => setRailView((v) => (v === 'archived' ? 'chats' : 'archived'))}
-            className={cn(
-              'flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium cursor-pointer',
-              railView === 'archived' ? 'text-white font-semibold' : 'text-white/75'
-            )}
+          <Link
+            href="/dashboard"
+            className="flex flex-col items-center gap-0.5 py-1 text-[10px] font-medium text-white/80"
           >
-            <Archive className="h-4 w-4" />
-            Archived
-          </button>
+            <Home className="h-4 w-4" />
+            Stats
+          </Link>
           <button
             type="button"
             onClick={onOpenSettings}

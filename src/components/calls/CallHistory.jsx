@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { format } from 'date-fns';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { format, isToday, isYesterday } from 'date-fns';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -38,6 +38,15 @@ const FILTER_TABS = [
 ];
 
 const PAGE_SIZE = 8;
+
+function getDateGroupLabel(isoValue) {
+  if (!isoValue) return 'Earlier';
+  const parsed = new Date(isoValue);
+  if (Number.isNaN(parsed.getTime())) return 'Earlier';
+  if (isToday(parsed)) return 'Today';
+  if (isYesterday(parsed)) return 'Yesterday';
+  return format(parsed, 'MMMM d, yyyy');
+}
 
 function formatCallDateTime(isoValue) {
   if (!isoValue) return '—';
@@ -84,6 +93,8 @@ export default function CallHistory({ onCallback }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [callingKey, setCallingKey] = useState(null);
 
   useEffect(() => {
@@ -199,6 +210,48 @@ export default function CallHistory({ onCallback }) {
     }
   }
 
+  async function handleClearAll() {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      setTimeout(() => setConfirmClear(false), 4000);
+      return;
+    }
+    setClearing(true);
+    try {
+      const res = await fetch('/api/call-history', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to clear call history.');
+        return;
+      }
+      toast.success('Call history cleared.');
+      setConfirmClear(false);
+      await loadCalls({ silent: true });
+    } catch {
+      toast.error('Network error while clearing call history.');
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  const groupedCalls = useMemo(() => {
+    const groups = [];
+    const byLabel = new Map();
+    for (const item of calls) {
+      const label = getDateGroupLabel(item.startedAt || item.createdAt);
+      if (!byLabel.has(label)) {
+        const entry = { label, items: [] };
+        byLabel.set(label, entry);
+        groups.push(entry);
+      }
+      byLabel.get(label).items.push(item);
+    }
+    return groups;
+  }, [calls]);
+
   async function handleTriggerCallback(convObj, mode, key) {
     if (!onCallback || !convObj?._id) return;
     setCallingKey(key);
@@ -270,6 +323,23 @@ export default function CallHistory({ onCallback }) {
               <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </Button>
+
+            {pagination.total > 0 && (
+              <Button
+                variant={confirmClear ? 'danger' : 'ghost'}
+                size="sm"
+                onClick={handleClearAll}
+                disabled={loading || clearing}
+                className="shrink-0"
+              >
+                {clearing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                <span>{confirmClear ? 'Confirm Clear?' : 'Clear'}</span>
+              </Button>
+            )}
           </div>
         </div>
       </Card>
@@ -332,191 +402,210 @@ export default function CallHistory({ onCallback }) {
           )}
         </Card>
       ) : (
-        /* Call History Cards */
-        <div className="space-y-3">
-          {calls.map((c) => {
-            const isOutgoing = String(c.callerId?._id || c.callerId) === String(user?._id);
-            const other = isOutgoing ? c.receiverId : c.callerId;
-            const convObj = c.conversationId;
-            const isGroup = Boolean(c.isGroupCall || convObj?.isGroup);
-            const displayName = isGroup
-              ? convObj?.group?.name || 'Group Call'
-              : other?.name || 'Unknown User';
-            const usernameLabel = !isGroup && other?.username ? `@${other.username}` : '';
-            const avatarSrc = isGroup ? convObj?.group?.avatar : other?.avatar;
-            const isOnline = !isGroup && Boolean(other?.isOnline);
-            const statusMeta = getStatusPresentation(c);
-            const isVideo = c.callType === 'video';
-            const convId = convObj?._id || convObj;
+        /* Call History Cards Grouped by Date */
+        <div className="space-y-5">
+          {groupedCalls.map((group) => (
+            <div key={group.label} className="space-y-2.5">
+              <div className="flex items-center gap-2 px-1">
+                <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  {group.label}
+                </span>
+                <div className="h-px flex-1 bg-border-subtle" />
+              </div>
 
-            return (
-              <Card
-                key={c._id}
-                className="group p-4 transition-all duration-200 hover:border-accent-primary/40 hover:shadow-md"
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  {/* Left: Avatar, Contact Name, Status & Timestamp */}
-                  <div className="flex items-start gap-3.5 min-w-0">
-                    <div className="relative">
-                      <Avatar
-                        src={avatarSrc}
-                        name={displayName}
-                        online={isOnline}
-                        showStatus={!isGroup}
-                        size="lg"
-                      />
-                      <span
-                        className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-surface-1 shadow-xs ${
-                          statusMeta.isMissed
-                            ? 'bg-status-err text-white'
-                            : isVideo
-                            ? 'bg-accent-primary text-white'
-                            : 'bg-status-ok text-white'
-                        }`}
-                        title={isVideo ? 'Video Call' : 'Audio Call'}
-                      >
-                        {statusMeta.isMissed ? (
-                          <PhoneMissed className="h-2.5 w-2.5" />
-                        ) : isVideo ? (
-                          <Video className="h-2.5 w-2.5" />
-                        ) : (
-                          <Phone className="h-2.5 w-2.5" />
-                        )}
-                      </span>
-                    </div>
+              <div className="space-y-3">
+                {group.items.map((c) => {
+                  const isOutgoing = String(c.callerId?._id || c.callerId) === String(user?._id);
+                  const other = isOutgoing ? c.receiverId : c.callerId;
+                  const convObj = c.conversationId;
+                  const isGroup = Boolean(c.isGroupCall || convObj?.isGroup);
+                  const displayName = isGroup
+                    ? convObj?.group?.name || 'Group Call'
+                    : other?.name || 'Unknown User';
+                  const usernameLabel = !isGroup && other?.username ? `@${other.username}` : '';
+                  const avatarSrc = isGroup ? convObj?.group?.avatar : other?.avatar;
+                  const isOnline = !isGroup && Boolean(other?.isOnline);
+                  const statusMeta = getStatusPresentation(c);
+                  const isVideo = c.callType === 'video';
+                  const convId = convObj?._id || convObj;
 
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-sm font-semibold text-ink-primary">
-                          {displayName}
-                        </p>
-                        {usernameLabel && (
-                          <span className="truncate text-xs text-ink-muted">{usernameLabel}</span>
-                        )}
-                        {isGroup && (
-                          <Badge variant="default" className="gap-1">
-                            <Users className="h-2.5 w-2.5" /> Group
-                          </Badge>
-                        )}
-                        <Badge variant={statusMeta.variant} className="gap-1">
-                          {statusMeta.isMissed && <PhoneMissed className="h-2.5 w-2.5" />}
-                          {statusMeta.label}
-                        </Badge>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
-                        <span className="inline-flex items-center gap-1">
-                          {isOutgoing ? (
-                            <ArrowUpRight className="h-3.5 w-3.5 text-status-ok" />
-                          ) : statusMeta.isMissed ? (
-                            <ArrowDownLeft className="h-3.5 w-3.5 text-status-err" />
-                          ) : (
-                            <ArrowDownLeft className="h-3.5 w-3.5 text-accent-primary" />
-                          )}
-                          {isOutgoing ? 'Outgoing' : 'Incoming'}
-                        </span>
-
-                        <span className="inline-flex items-center gap-1 font-medium">
-                          {isVideo ? (
-                            <>
-                              <Video className="h-3.5 w-3.5 text-accent-primary" />
-                              <span className="text-accent-primary">Video</span>
-                            </>
-                          ) : (
-                            <>
-                              <Phone className="h-3.5 w-3.5 text-status-ok" />
-                              <span className="text-status-ok">Audio</span>
-                            </>
-                          )}
-                        </span>
-
-                        <span>{formatCallDateTime(c.startedAt || c.createdAt)}</span>
-
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {c.duration > 0 ? formatCallTimer(c.duration) : '00:00'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right: Call Back Actions & Delete */}
-                  <div className="flex items-center justify-end gap-2 shrink-0 pt-1 sm:pt-0">
-                    {onCallback && convId && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant={isVideo ? 'default' : 'secondary'}
-                          disabled={callingKey !== null}
-                          onClick={() =>
-                            handleTriggerCallback({ _id: convId }, c.callType, `${c._id}-primary`)
-                          }
-                          className={
-                            isVideo
-                              ? 'shadow-xs'
-                              : 'border-status-ok/30 bg-status-ok/10 text-status-ok hover:bg-status-ok/20'
-                          }
-                        >
-                          {callingKey === `${c._id}-primary` ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : isVideo ? (
-                            <Video className="h-3.5 w-3.5" />
-                          ) : (
-                            <Phone className="h-3.5 w-3.5" />
-                          )}
-                          Call Back
-                        </Button>
-
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          disabled={callingKey !== null}
-                          onClick={() =>
-                            handleTriggerCallback(
-                              { _id: convId },
-                              isVideo ? 'audio' : 'video',
-                              `${c._id}-alt`
-                            )
-                          }
-                          title={isVideo ? 'Audio call back' : 'Video call back'}
-                          aria-label={isVideo ? 'Audio call back' : 'Video call back'}
-                          className={
-                            isVideo
-                              ? 'text-status-ok hover:bg-status-ok/10'
-                              : 'text-accent-primary hover:bg-accent-primary/10'
-                          }
-                        >
-                          {callingKey === `${c._id}-alt` ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : isVideo ? (
-                            <Phone className="h-4 w-4" />
-                          ) : (
-                            <Video className="h-4 w-4" />
-                          )}
-                        </Button>
-                      </>
-                    )}
-
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      disabled={deletingId === c._id}
-                      onClick={() => handleDelete(c._id)}
-                      title="Delete call record"
-                      aria-label="Delete call record"
-                      className="text-ink-muted hover:bg-status-err/10 hover:text-status-err"
+                  return (
+                    <Card
+                      key={c._id}
+                      className="group p-4 transition-all duration-200 hover:border-accent-primary/40 hover:shadow-md"
                     >
-                      {deletingId === c._id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-4 w-4" />
-                      )}
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        {/* Left: Avatar, Contact Name, Status & Timestamp */}
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          <div className="relative">
+                            <Avatar
+                              src={avatarSrc}
+                              name={displayName}
+                              online={isOnline}
+                              showStatus={!isGroup}
+                              size="lg"
+                            />
+                            <span
+                              className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-surface-1 shadow-xs ${
+                                statusMeta.isMissed
+                                  ? 'bg-status-err text-white'
+                                  : isVideo
+                                  ? 'bg-accent-primary text-white'
+                                  : 'bg-status-ok text-white'
+                              }`}
+                              title={isVideo ? 'Video Call' : 'Audio Call'}
+                            >
+                              {statusMeta.isMissed ? (
+                                <PhoneMissed className="h-2.5 w-2.5" />
+                              ) : isVideo ? (
+                                <Video className="h-2.5 w-2.5" />
+                              ) : (
+                                <Phone className="h-2.5 w-2.5" />
+                              )}
+                            </span>
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="truncate text-sm font-semibold text-ink-primary">
+                                {displayName}
+                              </p>
+                              {usernameLabel && (
+                                <span className="truncate text-xs text-ink-muted">
+                                  {usernameLabel}
+                                </span>
+                              )}
+                              {isGroup && (
+                                <Badge variant="default" className="gap-1">
+                                  <Users className="h-2.5 w-2.5" /> Group
+                                </Badge>
+                              )}
+                              <Badge variant={statusMeta.variant} className="gap-1">
+                                {statusMeta.isMissed && <PhoneMissed className="h-2.5 w-2.5" />}
+                                {statusMeta.label}
+                              </Badge>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
+                              <span className="inline-flex items-center gap-1">
+                                {isOutgoing ? (
+                                  <ArrowUpRight className="h-3.5 w-3.5 text-status-ok" />
+                                ) : statusMeta.isMissed ? (
+                                  <ArrowDownLeft className="h-3.5 w-3.5 text-status-err" />
+                                ) : (
+                                  <ArrowDownLeft className="h-3.5 w-3.5 text-accent-primary" />
+                                )}
+                                {isOutgoing ? 'Outgoing' : 'Incoming'}
+                              </span>
+
+                              <span className="inline-flex items-center gap-1 font-medium">
+                                {isVideo ? (
+                                  <>
+                                    <Video className="h-3.5 w-3.5 text-accent-primary" />
+                                    <span className="text-accent-primary">Video</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Phone className="h-3.5 w-3.5 text-status-ok" />
+                                    <span className="text-status-ok">Audio</span>
+                                  </>
+                                )}
+                              </span>
+
+                              <span>{formatCallDateTime(c.startedAt || c.createdAt)}</span>
+
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="h-3 w-3" />
+                                {c.duration > 0 ? formatCallTimer(c.duration) : '00:00'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right: Call Back Actions & Delete */}
+                        <div className="flex items-center justify-end gap-2 shrink-0 pt-1 sm:pt-0">
+                          {onCallback && convId && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant={isVideo ? 'default' : 'secondary'}
+                                disabled={callingKey !== null}
+                                onClick={() =>
+                                  handleTriggerCallback(
+                                    { _id: convId },
+                                    c.callType,
+                                    `${c._id}-primary`
+                                  )
+                                }
+                                className={
+                                  isVideo
+                                    ? 'shadow-xs'
+                                    : 'border-status-ok/30 bg-status-ok/10 text-status-ok hover:bg-status-ok/20'
+                                }
+                              >
+                                {callingKey === `${c._id}-primary` ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : isVideo ? (
+                                  <Video className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Phone className="h-3.5 w-3.5" />
+                                )}
+                                Call Back
+                              </Button>
+
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                disabled={callingKey !== null}
+                                onClick={() =>
+                                  handleTriggerCallback(
+                                    { _id: convId },
+                                    isVideo ? 'audio' : 'video',
+                                    `${c._id}-alt`
+                                  )
+                                }
+                                title={isVideo ? 'Audio call back' : 'Video call back'}
+                                aria-label={isVideo ? 'Audio call back' : 'Video call back'}
+                                className={
+                                  isVideo
+                                    ? 'text-status-ok hover:bg-status-ok/10'
+                                    : 'text-accent-primary hover:bg-accent-primary/10'
+                                }
+                              >
+                                {callingKey === `${c._id}-alt` ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : isVideo ? (
+                                  <Phone className="h-4 w-4" />
+                                ) : (
+                                  <Video className="h-4 w-4" />
+                                )}
+                              </Button>
+                            </>
+                          )}
+
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            disabled={deletingId === c._id}
+                            onClick={() => handleDelete(c._id)}
+                            title="Delete call record"
+                            aria-label="Delete call record"
+                            className="text-ink-muted hover:bg-status-err/10 hover:text-status-err"
+                          >
+                            {deletingId === c._id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-4 w-4" />
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

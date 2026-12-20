@@ -3,9 +3,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { MessageSquareCode, Lock, Mail, Loader2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
+import { loginSchema } from '@/lib/validators';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -13,10 +16,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 export default function LoginPage() {
   const router = useRouter();
   const { refreshMe } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [dbWarning, setDbWarning] = useState('');
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '' },
+  });
 
   useEffect(() => {
     fetch('/api/health', { cache: 'no-store' })
@@ -29,14 +38,12 @@ export default function LoginPage() {
       .catch(() => {});
   }, []);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setSubmitting(true);
+  async function onSubmit(values) {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(values),
       });
       const raw = await res.text();
       let data = {};
@@ -58,8 +65,6 @@ export default function LoginPage() {
       router.push('/');
     } catch {
       toast.error('Network error while signing in.');
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -82,20 +87,21 @@ export default function LoginPage() {
               <span>{dbWarning}</span>
             </div>
           )}
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-ink-muted">Email Address</label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
                 <Input
                   type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
                   className="pl-9"
+                  {...register('email')}
                 />
               </div>
+              {errors.email && (
+                <p className="text-[11px] text-status-err">{errors.email.message}</p>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -112,18 +118,19 @@ export default function LoginPage() {
                 <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
                 <Input
                   type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   className="pl-9"
+                  {...register('password')}
                 />
               </div>
+              {errors.password && (
+                <p className="text-[11px] text-status-err">{errors.password.message}</p>
+              )}
             </div>
 
-            <Button type="submit" disabled={submitting} className="w-full">
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {submitting ? 'Signing in...' : 'Sign In'}
+            <Button type="submit" disabled={isSubmitting} className="w-full">
+              {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isSubmitting ? 'Signing in...' : 'Sign In'}
             </Button>
           </form>
 

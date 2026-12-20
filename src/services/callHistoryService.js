@@ -269,3 +269,21 @@ export async function deleteCallHistoryForUser(recordId, userId) {
 
   return { ok: true, id: String(resolved.history._id) };
 }
+
+/**
+ * Clear all visible call history entries for the requesting user.
+ */
+export async function clearCallHistoryForUser(userId) {
+  await connectDB();
+  await backfillUserCallHistory(userId);
+
+  const result = await CallHistory.updateMany(
+    {
+      $or: [{ callerId: userId }, { receiverId: userId }, { participants: userId }],
+      deletedBy: { $ne: userId },
+    },
+    { $addToSet: { deletedBy: userId } }
+  );
+
+  return { ok: true, clearedCount: result.modifiedCount || 0 };
+}

@@ -18,22 +18,28 @@
     "env:git-setup": "git config core.hooksPath .githooks"
   },
   "dependencies": {
+    "@hookform/resolvers": "^7.0.24",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.12.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
+    "emoji-picker-react": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^1.94.0",
     "mongoose": "^9.13.6",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-hook-form": "^7.94.0",
     "recharts": "^3.11.3",
+    "simple-peer": "^9.11.1",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
-    "webrtc-adapter": "^9.0.6"
+    "webrtc-adapter": "^9.0.6",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

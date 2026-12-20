@@ -10,6 +10,7 @@ import {
   formatConversationForUser,
   getPopulatedConversation,
 } from '@/services/chatService';
+import { syncContactPair } from '@/services/contactService';
 
 export async function GET(request) {
   await connection();
@@ -76,6 +77,7 @@ export async function POST(request) {
       created = true;
     }
 
+    await syncContactPair(me._id, participantId);
     const populated = await getPopulatedConversation(conv._id, me._id);
 
     if (created) {
