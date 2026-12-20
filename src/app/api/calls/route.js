@@ -4,9 +4,6 @@ import { getAuthUser } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import Call from '@/models/Call';
 import Conversation from '@/models/Conversation';
-import Group from '@/models/Group';
-import User from '@/models/User';
-import { escapeRegex, sanitizeText } from '@/lib/sanitize';
 import { isValidObjectId } from '@/lib/utils';
 
 export async function GET(request) {
@@ -17,77 +14,33 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const typeFilter = searchParams.get('type');
   const missedOnly = searchParams.get('missed') === 'true';
-  const qRaw = sanitizeText(searchParams.get('q') || '', 80);
-  const page = Math.max(1, Number(searchParams.get('page') || 1) || 1);
-  const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit') || 15) || 15));
+  const limit = Math.min(100, Math.max(10, Number(searchParams.get('limit') || 50)));
 
   await connectDB();
-
-  const andClauses = [
-    { $or: [{ callerId: me._id }, { receiverId: me._id }, { participants: me._id }] },
-    { deletedBy: { $ne: me._id } },
-  ];
+  const query = {
+    $or: [{ callerId: me._id }, { receiverId: me._id }, { participants: me._id }],
+  };
 
   if (typeFilter === 'audio' || typeFilter === 'video') {
-    andClauses.push({ callType: typeFilter });
+    query.callType = typeFilter;
   }
   if (missedOnly) {
-    andClauses.push({ missedCall: true });
+    query.missedCall = true;
   }
 
-  if (qRaw) {
-    const rx = new RegExp(escapeRegex(qRaw), 'i');
-    const [matchingUserIds, matchingGroupIds] = await Promise.all([
-      User.find({ _id: { $ne: me._id }, $or: [{ name: rx }, { username: rx }] }).distinct('_id'),
-      Group.find({ name: rx }).distinct('_id'),
-    ]);
+  const calls = await Call.find(query)
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .populate('callerId', 'name username avatar isOnline')
+    .populate('receiverId', 'name username avatar isOnline')
+    .populate({
+      path: 'conversationId',
+      select: 'isGroup group',
+      populate: { path: 'group', select: 'name avatar' },
+    })
+    .lean();
 
-    const matchingConvIds = matchingGroupIds.length
-      ? await Conversation.find({ group: { $in: matchingGroupIds } }).distinct('_id')
-      : [];
-
-    andClauses.push({
-      $or: [
-        { callerId: { $in: matchingUserIds } },
-        { receiverId: { $in: matchingUserIds } },
-        { isGroupCall: true, participants: { $in: matchingUserIds } },
-        { conversationId: { $in: matchingConvIds } },
-      ],
-    });
-  }
-
-  const query = { $and: andClauses };
-
-  const [total, calls] = await Promise.all([
-    Call.countDocuments(query),
-    Call.find(query)
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .populate('callerId', 'name username avatar isOnline lastSeen')
-      .populate('receiverId', 'name username avatar isOnline lastSeen')
-      .populate({
-        path: 'conversationId',
-        select: 'isGroup group',
-        populate: { path: 'group', select: 'name avatar' },
-      })
-      .lean(),
-  ]);
-
-  const totalPages = Math.max(1, Math.ceil(total / limit));
-
-  return NextResponse.json({
-    ok: true,
-    calls,
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages,
-      hasNext: page < totalPages,
-      hasPrev: page > 1,
-    },
-  });
+  return NextResponse.json({ ok: true, calls });
 }
 
 export async function POST(request) {

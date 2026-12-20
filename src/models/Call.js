@@ -40,7 +40,6 @@ const callSchema = new mongoose.Schema(
     endedAt: { type: Date, default: null },
     duration: { type: Number, default: 0, min: 0 },
     missedCall: { type: Boolean, default: false, index: true },
-    deletedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   },
   { timestamps: true }
 );
