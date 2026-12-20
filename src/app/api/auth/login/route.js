@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { connectDB, isDatabaseError } from '@/lib/db';
+import { connectDB, describeDatabaseError, isDatabaseError } from '@/lib/db';
 import User from '@/models/User';
 import { setAuthCookie, signAuthToken } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
@@ -59,10 +59,7 @@ export async function POST(request) {
     console.error('[POST /api/auth/login]', err);
     if (isDatabaseError(err)) {
       return NextResponse.json(
-        {
-          error:
-            'Database connection failed. Ensure MONGODB_URI is set and MongoDB is reachable.',
-        },
+        { error: describeDatabaseError(err) },
         { status: 503 }
       );
     }

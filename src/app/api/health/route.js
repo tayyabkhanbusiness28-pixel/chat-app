@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connection } from 'next/server';
-import { connectDB } from '@/lib/db';
+import { connectDB, describeDatabaseError } from '@/lib/db';
 
 export async function GET() {
   await connection();
@@ -11,7 +11,7 @@ export async function GET() {
     await connectDB();
     dbConnected = true;
   } catch (err) {
-    dbError = err?.message || 'Database connection failed';
+    dbError = describeDatabaseError(err);
   }
 
   return NextResponse.json(

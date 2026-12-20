@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { MessageSquareCode, User, AtSign, Mail, Lock, Loader2 } from 'lucide-react';
+import { MessageSquareCode, User, AtSign, Mail, Lock, Loader2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,18 @@ export default function RegisterPage() {
   const { refreshMe } = useAuth();
   const [form, setForm] = useState({ name: '', username: '', email: '', password: '' });
   const [submitting, setSubmitting] = useState(false);
+  const [dbWarning, setDbWarning] = useState('');
+
+  useEffect(() => {
+    fetch('/api/health', { cache: 'no-store' })
+      .then(async (r) => {
+        if (!r.ok) {
+          const data = await r.json().catch(() => ({}));
+          if (data.dbError) setDbWarning(data.dbError);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -59,6 +71,12 @@ export default function RegisterPage() {
           </p>
         </CardHeader>
         <CardContent>
+          {dbWarning && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-status-err/40 bg-status-err/10 p-3 text-xs text-status-err">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{dbWarning}</span>
+            </div>
+          )}
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div className="space-y-1">
               <label className="text-xs font-medium text-ink-muted">Full Name</label>

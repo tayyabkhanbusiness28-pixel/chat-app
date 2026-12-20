@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { NextResponse } from 'next/server';
-import { connectDB, isDatabaseError } from '@/lib/db';
+import { connectDB, describeDatabaseError, isDatabaseError } from '@/lib/db';
 import User from '@/models/User';
 import Notification from '@/models/Notification';
 import { setAuthCookie, signAuthToken } from '@/lib/auth';
@@ -109,10 +109,7 @@ export async function POST(request) {
     }
     if (isDatabaseError(err)) {
       return NextResponse.json(
-        {
-          error:
-            'Database connection failed. Ensure MONGODB_URI is set (e.g. MongoDB Atlas) and network access is allowed.',
-        },
+        { error: describeDatabaseError(err) },
         { status: 503 }
       );
     }
