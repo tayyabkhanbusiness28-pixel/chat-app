@@ -76,8 +76,21 @@ export async function getAuthUser(request) {
   const user = await User.findById(userId).lean();
   if (!user) return null;
 
+  let role = user.role || 'user';
+  if (role !== 'admin') {
+    const adminCount = await User.countDocuments({ role: 'admin' });
+    if (adminCount === 0) {
+      const firstUser = await User.findOne({}).sort({ createdAt: 1 }).select('_id').lean();
+      if (firstUser && String(firstUser._id) === String(user._id)) {
+        await User.findByIdAndUpdate(user._id, { $set: { role: 'admin' } });
+        role = 'admin';
+      }
+    }
+  }
+
   return {
     ...user,
+    role,
     _id: String(user._id),
   };
 }

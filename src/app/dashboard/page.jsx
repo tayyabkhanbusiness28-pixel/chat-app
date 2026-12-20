@@ -1,41 +1,155 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
-  Activity,
+  AlertTriangle,
   ArrowLeft,
+  Download,
+  FolderOpen,
   MessageSquare,
   MessagesSquare,
+  Moon,
+  Phone,
   Radio,
   RefreshCw,
+  Shield,
+  Sun,
   Users,
+  UsersRound,
+  Video,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
-import { formatConversationTime } from '@/lib/utils';
-import { Avatar } from '@/components/ui/avatar';
+import { useSocket } from '@/context/SocketContext';
+import { useTheme } from '@/context/ThemeContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import StatCard from '@/components/dashboard/StatCard';
+import SystemHealthPanel from '@/components/dashboard/SystemHealthPanel';
+import ActivityTimeline from '@/components/dashboard/ActivityTimeline';
+
+const AnalyticsCharts = dynamic(() => import('@/components/dashboard/AnalyticsCharts'), {
+  ssr: false,
+  loading: () => (
+    <div className="grid gap-6 lg:grid-cols-2">
+      {[1, 2, 3, 4].map((n) => (
+        <div key={n} className="h-72 animate-pulse rounded-2xl border border-border-subtle bg-surface-1" />
+      ))}
+    </div>
+  ),
+});
+
+const DATE_RANGES = [
+  { value: '7d', label: '7D' },
+  { value: '30d', label: '30D' },
+  { value: '90d', label: '90D' },
+  { value: 'all', label: 'All' },
+];
 
 export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
+  const { socket, connected } = useSocket();
+  const { theme, toggleTheme } = useTheme();
+
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [range, setRange] = useState('30d');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
 
-  async function loadStats() {
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const loadStats = useCallback(async () => {
+    if (!user?._id) return;
     setLoading(true);
+    setError('');
     try {
-      const res = await fetch('/api/dashboard', { cache: 'no-store' });
-      if (res.ok) setData(await res.json());
+      const params = new URLSearchParams({
+        range,
+        q: debouncedSearch,
+        page: String(page),
+        limit: '8',
+      });
+      const res = await fetch(`/api/dashboard?${params.toString()}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || 'Failed to load dashboard analytics');
+        return;
+      }
+      setData(json);
+    } catch {
+      setError('Network error while fetching dashboard analytics.');
     } finally {
       setLoading(false);
     }
-  }
+  }, [user?._id, range, debouncedSearch, page]);
 
   useEffect(() => {
     if (user?._id) loadStats();
-  }, [user?._id]);
+  }, [user?._id, loadStats]);
+
+  // Live Socket.IO online user presence updates without reloading page
+  useEffect(() => {
+    if (!socket) return undefined;
+    const onPresence = () => {
+      loadStats();
+    };
+    socket.on('user:presence', onPresence);
+    return () => socket.off('user:presence', onPresence);
+  }, [socket, loadStats]);
+
+  async function handleExportCsv() {
+    try {
+      const params = new URLSearchParams({ range, q: debouncedSearch });
+      const res = await fetch(`/api/dashboard/export?${params.toString()}`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'Export failed');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `chatwave-analytics-${range}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Analytics CSV exported');
+    } catch {
+      toast.error('Failed to export CSV');
+    }
+  }
+
+  async function handleToggleUserRole(targetUserId, nextRole) {
+    const res = await fetch('/api/dashboard/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ userId: targetUserId, role: nextRole }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      toast.error(json.error || 'Role update failed');
+      return;
+    }
+    toast.success(`Updated ${json.user.name} to ${json.user.role}`);
+    loadStats();
+  }
 
   if (authLoading) {
     return (
@@ -57,22 +171,75 @@ export default function DashboardPage() {
   }
 
   const stats = data?.stats || {};
-  const metrics = [
-    { label: 'Total Users', value: stats.totalUsers ?? 0, icon: Users, color: 'text-accent-primary' },
-    { label: 'Online Users', value: stats.onlineUsers ?? 0, icon: Radio, color: 'text-status-ok' },
+  const isAdmin = data?.role === 'admin' || user.role === 'admin';
+
+  const primaryCards = [
+    {
+      label: 'Total Users',
+      value: stats.totalUsers ?? 0,
+      sublabel: 'Registered accounts',
+      icon: Users,
+      tone: 'purple',
+    },
+    {
+      label: 'Online Users',
+      value: stats.onlineUsers ?? 0,
+      sublabel: connected ? 'Live Socket.IO presence' : 'Database presence',
+      icon: Radio,
+      tone: 'teal',
+    },
     {
       label: 'Conversations',
       value: stats.totalConversations ?? 0,
+      sublabel: `Range: ${range.toUpperCase()}`,
       icon: MessagesSquare,
-      color: 'text-accent-secondary',
+      tone: 'blue',
     },
-    { label: 'Total Messages', value: stats.totalMessages ?? 0, icon: MessageSquare, color: 'text-status-warn' },
+    {
+      label: 'Total Messages',
+      value: stats.totalMessages ?? 0,
+      sublabel: isAdmin ? 'Platform-wide' : 'Your conversations',
+      icon: MessageSquare,
+      tone: 'orange',
+    },
+  ];
+
+  const secondaryCards = [
+    {
+      label: 'Audio Calls',
+      value: stats.audioCalls ?? 0,
+      sublabel: 'WebRTC voice sessions',
+      icon: Phone,
+      tone: 'teal',
+    },
+    {
+      label: 'Video Calls',
+      value: stats.videoCalls ?? 0,
+      sublabel: 'WebRTC HD video',
+      icon: Video,
+      tone: 'purple',
+    },
+    {
+      label: 'Groups',
+      value: stats.totalGroups ?? 0,
+      sublabel: 'Active group rooms',
+      icon: UsersRound,
+      tone: 'blue',
+    },
+    {
+      label: 'Shared Files',
+      value: stats.sharedFiles ?? 0,
+      sublabel: 'Media & documents',
+      icon: FolderOpen,
+      tone: 'orange',
+    },
   ];
 
   return (
-    <div className="figma-grid min-h-screen bg-surface-0 p-4 sm:p-8">
-      <div className="mx-auto max-w-6xl space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="figma-grid min-h-screen bg-surface-0 p-4 sm:p-6 lg:p-8">
+      <div className="mx-auto max-w-7xl space-y-6">
+        {/* Section 1: Header with Back to Chats, Date Filters, Export CSV & Refresh */}
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-border-subtle bg-surface-1 p-5 shadow-sm">
           <div className="flex items-center gap-3">
             <Link href="/">
               <Button variant="secondary" size="sm">
@@ -80,101 +247,116 @@ export default function DashboardPage() {
               </Button>
             </Link>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">ChatWave Analytics Dashboard</h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+                  ChatWave Analytics Dashboard
+                </h1>
+                <Badge variant={isAdmin ? 'default' : 'secondary'} className="gap-1">
+                  <Shield className="h-3 w-3" />
+                  {isAdmin ? 'Admin' : 'Member'}
+                </Badge>
+              </div>
               <p className="text-xs text-ink-muted">
-                Live MongoDB &amp; Socket.IO workspace telemetry
+                Real-time MongoDB aggregations, WebRTC telemetry &amp; Socket.IO health
               </p>
             </div>
           </div>
-          <Button variant="secondary" size="sm" onClick={loadStats} disabled={loading}>
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-        </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {metrics.map((m) => {
-            const Icon = m.icon;
-            return (
-              <Card key={m.label}>
-                <CardContent className="flex items-center justify-between p-5">
-                  <div>
-                    <p className="text-xs font-medium text-ink-muted">{m.label}</p>
-                    <p className="mt-1 text-3xl font-bold">{loading ? '—' : m.value}</p>
-                  </div>
-                  <div className={`rounded-2xl bg-surface-2 p-3 ${m.color}`}>
-                    <Icon className="h-6 w-6" />
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Radio className="h-4 w-4 text-status-ok" /> Online Users
-              </CardTitle>
-              <Badge variant="ok">{data?.onlineList?.length || 0} active</Badge>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {(!data?.onlineList || data.onlineList.length === 0) && (
-                <p className="py-6 text-center text-xs text-ink-muted">No users currently online.</p>
-              )}
-              {(data?.onlineList || []).map((u) => (
-                <div
-                  key={u._id}
-                  className="flex items-center justify-between rounded-xl border border-border-subtle bg-surface-2 p-3"
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-border-subtle bg-surface-2 p-1">
+              {DATE_RANGES.map((r) => (
+                <button
+                  key={r.value}
+                  type="button"
+                  onClick={() => {
+                    setRange(r.value);
+                    setPage(1);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    range === r.value
+                      ? 'bg-accent-primary text-white shadow-xs'
+                      : 'text-ink-muted hover:text-ink-primary'
+                  }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <Avatar src={u.avatar} name={u.name} online showStatus size="sm" />
-                    <div>
-                      <p className="text-sm font-semibold">{u.name}</p>
-                      <p className="text-xs text-ink-muted">@{u.username}</p>
-                    </div>
-                  </div>
-                  <Badge variant="ok">Online</Badge>
-                </div>
+                  {r.label}
+                </button>
               ))}
-            </CardContent>
-          </Card>
+            </div>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Activity className="h-4 w-4 text-accent-secondary" /> Recent Activity
-              </CardTitle>
-              <Badge variant="secondary">Latest 12</Badge>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {(!data?.recentActivity || data.recentActivity.length === 0) && (
-                <p className="py-6 text-center text-xs text-ink-muted">No recent activity yet.</p>
-              )}
-              {(data?.recentActivity || []).map((act) => (
-                <div
-                  key={act._id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-border-subtle bg-surface-2 p-3"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <Avatar src={act.sender?.avatar} name={act.sender?.name} size="sm" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate">
-                        {act.sender?.name || 'User'}{' '}
-                        <span className="font-normal text-ink-muted">in {act.conversationName}</span>
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-ink-muted">{act.content}</p>
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-mono text-[10px] text-ink-muted">
-                    {formatConversationTime(act.createdAt)}
-                  </span>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
+            {isAdmin && (
+              <Button variant="secondary" size="sm" onClick={handleExportCsv}>
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </Button>
+            )}
+
+            <Button variant="secondary" size="sm" onClick={loadStats} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+
+            <Button variant="ghost" size="icon" onClick={toggleTheme} title="Toggle Theme">
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </Button>
+          </div>
+        </header>
+
+        {error && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-status-err/40 bg-status-err/10 p-4 text-xs text-status-err">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              {error}
+            </span>
+            <Button size="sm" variant="secondary" onClick={loadStats}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {/* Section 2: Primary KPI Cards */}
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {primaryCards.map((c) => (
+            <StatCard key={c.label} {...c} loading={loading && !data} />
+          ))}
+        </section>
+
+        {/* Section 3: Secondary KPI Cards (Calls, Groups, Shared Files) */}
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {secondaryCards.map((c) => (
+            <StatCard key={c.label} {...c} loading={loading && !data} />
+          ))}
+        </section>
+
+        {/* Sections 6, 7, 8, 11: Recharts Analytics & Storage */}
+        <AnalyticsCharts
+          messageSeries={data?.messageSeries}
+          userSeries={data?.userSeries}
+          callAnalytics={data?.callAnalytics}
+          storageAnalytics={data?.storageAnalytics}
+          loading={loading && !data}
+        />
+
+        {/* Sections 9, 10, 12: MongoDB Status, Socket.IO Status, System Notifications */}
+        <SystemHealthPanel
+          systemStatus={data?.systemStatus}
+          systemNotifications={data?.systemNotifications}
+          socketConnected={connected}
+          loading={loading && !data}
+        />
+
+        {/* Sections 4 & 5: Live Online Users, Searchable Paginated Activity & Admin Roles */}
+        <ActivityTimeline
+          onlineList={data?.onlineList}
+          recentActivity={data?.recentActivity}
+          pagination={data?.activityPagination}
+          search={search}
+          onSearchChange={setSearch}
+          onPageChange={setPage}
+          isAdmin={isAdmin}
+          managedUsers={data?.managedUsers}
+          currentUserId={user._id}
+          onToggleUserRole={handleToggleUserRole}
+          loading={loading && !data}
+        />
       </div>
     </div>
   );

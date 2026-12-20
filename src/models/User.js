@@ -23,6 +23,12 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, minlength: 6, select: false },
     avatar: { type: String, default: '' },
     bio: { type: String, default: 'Available on ChatWave', maxlength: 200 },
+    role: {
+      type: String,
+      enum: ['user', 'admin'],
+      default: 'user',
+      index: true,
+    },
     isOnline: { type: Boolean, default: false, index: true },
     lastSeen: { type: Date, default: Date.now },
     themePreference: {

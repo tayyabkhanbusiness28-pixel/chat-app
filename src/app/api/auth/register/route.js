@@ -58,12 +58,21 @@ export async function POST(request) {
       );
     }
 
+    const userCount = await User.countDocuments({});
+    const adminEmails = String(process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const assignedRole =
+      userCount === 0 || adminEmails.includes(email) ? 'admin' : 'user';
+
     const passwordHash = await bcrypt.hash(password, 12);
     const user = await User.create({
       name,
       email,
       username: rawUsername,
       password: passwordHash,
+      role: assignedRole,
       isOnline: true,
       lastSeen: new Date(),
     });
@@ -87,6 +96,7 @@ export async function POST(request) {
       email: user.email,
       avatar: user.avatar,
       bio: user.bio,
+      role: user.role,
       isOnline: user.isOnline,
       lastSeen: user.lastSeen,
       themePreference: user.themePreference,
