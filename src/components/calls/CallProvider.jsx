@@ -79,6 +79,7 @@ export function CallProvider({ children }) {
   const sdpDispatchedRef = useRef(false);
   const iceConfigRef = useRef({ iceServers: DEFAULT_ICE_SERVERS, hasTurn: false, loadedAt: 0 });
   const ringTimeoutRef = useRef(null);
+  const failWarnTimerRef = useRef(null);
   const iceRestartAttemptedRef = useRef(false);
   const turnWarningShownRef = useRef(false);
   const groupPeersRef = useRef(new Map());
@@ -164,6 +165,10 @@ export function CallProvider({ children }) {
     if (iceBatchTimerRef.current) {
       clearTimeout(iceBatchTimerRef.current);
       iceBatchTimerRef.current = null;
+    }
+    if (failWarnTimerRef.current) {
+      clearTimeout(failWarnTimerRef.current);
+      failWarnTimerRef.current = null;
     }
     iceBatchQueueRef.current = [];
     sdpDispatchedRef.current = false;
@@ -333,7 +338,12 @@ export function CallProvider({ children }) {
   const createPeerConnection = useCallback(
     async (callId, conversationId, targetUserId, stream) => {
       const { iceServers, hasTurn } = await fetchIceConfig();
-      const pc = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 8 });
+      const pc = new RTCPeerConnection({
+        iceServers,
+        iceCandidatePoolSize: 10,
+        bundlePolicy: 'max-bundle',
+        rtcpMuxPolicy: 'require',
+      });
       const remote = new MediaStream();
       remoteStreamRef.current = remote;
       setRemoteStream(remote);
@@ -376,6 +386,10 @@ export function CallProvider({ children }) {
 
       const handleConnState = async (state) => {
         if (state === 'connected' || state === 'completed') {
+          if (failWarnTimerRef.current) {
+            clearTimeout(failWarnTimerRef.current);
+            failWarnTimerRef.current = null;
+          }
           iceRestartAttemptedRef.current = false;
           setCallState((prev) => ({
             ...prev,
@@ -402,11 +416,23 @@ export function CallProvider({ children }) {
             } catch {
               // Ignore ICE restart error
             }
-          } else if (state === 'failed' && !hasTurn && !turnWarningShownRef.current) {
-            turnWarningShownRef.current = true;
-            toast.error(
-              'Direct P2P connection failed across networks. Configure TURN_URL or METERED_API_KEY in Vercel env vars.'
-            );
+          }
+
+          if (state === 'failed' && !hasTurn && !turnWarningShownRef.current && !failWarnTimerRef.current) {
+            failWarnTimerRef.current = setTimeout(() => {
+              failWarnTimerRef.current = null;
+              if (
+                pcRef.current &&
+                pcRef.current.iceConnectionState !== 'connected' &&
+                pcRef.current.iceConnectionState !== 'completed' &&
+                !turnWarningShownRef.current
+              ) {
+                turnWarningShownRef.current = true;
+                toast.error(
+                  'Direct P2P connection failed across networks. Open Settings -> Call Relay (TURN) or set TURN_URL / METERED_API_KEY in Vercel.'
+                );
+              }
+            }, 3500);
           }
         }
       };
@@ -516,7 +542,7 @@ export function CallProvider({ children }) {
 
       setCallState((prev) => ({
         ...prev,
-        status: 'connected',
+        status: 'connecting',
         callType: actualType,
         audioEnabled: true,
         videoEnabled: actualType === 'video',
@@ -991,7 +1017,7 @@ export function CallProvider({ children }) {
 
       setCallState((prev) => ({
         ...prev,
-        status: 'connected',
+        status: 'connecting',
         peerUser: acceptedBy || prev.peerUser,
       }));
 
@@ -1288,6 +1314,10 @@ export function CallProvider({ children }) {
         switchCamera,
         toggleScreenShare,
         startGroupCall,
+        refreshIceConfig: () => {
+          iceConfigRef.current.loadedAt = 0;
+          return fetchIceConfig();
+        },
         joinGroupCall,
         leaveGroupCall,
       }}

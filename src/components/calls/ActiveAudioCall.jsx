@@ -62,6 +62,8 @@ export default function ActiveAudioCall({
       ? 'Calling...'
       : callState.status === 'ringing'
       ? 'Ringing...'
+      : callState.status === 'connecting'
+      ? 'Connecting...'
       : callState.connectionState === 'reconnecting'
       ? 'Reconnecting...'
       : '';

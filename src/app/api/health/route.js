@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connection } from 'next/server';
 import { connectDB, describeDatabaseError, getConfiguredMongoUri } from '@/lib/db';
+import { resolveIceServersConfig } from '@/lib/connectors/turnServers';
 
 export async function GET() {
   await connection();
@@ -15,11 +16,9 @@ export async function GET() {
   }
 
   const socketAvailable = Boolean(globalThis.__chatwaveIO);
-  const turnConfigured = Boolean(
-    process.env.TURN_URL ||
-      (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) ||
-      (process.env.CLOUDFLARE_TURN_TOKEN_ID && process.env.CLOUDFLARE_TURN_API_TOKEN)
-  );
+  const { hasTurn: turnConfigured } = dbConnected
+    ? await resolveIceServersConfig().catch(() => ({ hasTurn: false }))
+    : { hasTurn: Boolean(process.env.TURN_URL) };
 
   return NextResponse.json(
     {
