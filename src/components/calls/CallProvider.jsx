@@ -612,14 +612,14 @@ export function CallProvider({ children }) {
 
     if (groupCallRef.current.active) {
       setGroupCall((prev) => ({ ...prev, screenSharing: false }));
-      socket?.emit('group-call:toggle-media', {
+      emitSignal('group-call:toggle-media', {
         conversationId: groupCallRef.current.conversationId,
         audioEnabled: groupCallRef.current.audioEnabled,
         videoEnabled: groupCallRef.current.videoEnabled,
         screenSharing: false,
       });
     }
-  }, [replaceVideoTrackOnPeers, emitSignal, socket]);
+  }, [replaceVideoTrackOnPeers, emitSignal]);
 
   const toggleScreenShare = useCallback(async () => {
     const isSharing = callStateRef.current.screenSharing || groupCallRef.current.screenSharing;
@@ -665,7 +665,7 @@ export function CallProvider({ children }) {
 
       if (groupCallRef.current.active) {
         setGroupCall((prev) => ({ ...prev, screenSharing: true }));
-        socket?.emit('group-call:toggle-media', {
+        emitSignal('group-call:toggle-media', {
           conversationId: groupCallRef.current.conversationId,
           audioEnabled: groupCallRef.current.audioEnabled,
           videoEnabled: groupCallRef.current.videoEnabled,
@@ -675,7 +675,7 @@ export function CallProvider({ children }) {
     } catch {
       toast.info('Screen sharing cancelled');
     }
-  }, [replaceVideoTrackOnPeers, emitSignal, socket, stopScreenShare]);
+  }, [replaceVideoTrackOnPeers, emitSignal, stopScreenShare]);
 
   const switchCamera = useCallback(async () => {
     if (videoDevices.length < 2 || !localStreamRef.current) return;
