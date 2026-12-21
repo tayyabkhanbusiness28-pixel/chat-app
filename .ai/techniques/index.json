@@ -1,7 +1,7 @@
 {
   "$schema": "mini-llm-techniques/v1",
   "version": "1.0.0",
-  "updatedAt": "2026-12-20T16:42:23.810Z",
+  "updatedAt": "2026-12-21T16:04:47.792Z",
   "techniques": [
     {
       "id": "nextjs16-cache-components-route-handlers",
@@ -150,6 +150,20 @@
       "technique": "With cacheComponents: true, calling new Date() during Client Component render/useMemo triggers a blocking prerender error; compute current-date UI state inside useEffect instead.",
       "connector": "cli-self-test",
       "learnedAt": "2026-12-20"
+    },
+    {
+      "id": "vercel-webrtc-turn-and-ordered-rest-signaling",
+      "title": "Fix live Vercel WebRTC audio/video calling across NATs and serverless signaling",
+      "tags": [
+        "webrtc",
+        "vercel",
+        "turn",
+        "signaling",
+        "autoplay"
+      ],
+      "technique": "Detect serverless runtime via /api/health, batch ICE candidates after SDP offer/answer over REST polling, auto-expire stale busy calls, support Metered/Cloudflare/static TURN servers, and handle browser autoplay NotAllowedError",
+      "connector": "rest-call-signaling-fallback",
+      "learnedAt": "2026-12-21"
     }
   ]
 }

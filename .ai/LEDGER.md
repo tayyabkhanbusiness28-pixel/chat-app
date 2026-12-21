@@ -5,8 +5,6 @@
 
 | Timestamp (UTC) | Git | Kind | Summary | Connector / Technique | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-20T15:25:03Z | 726f7ea | fix | Added MongoDB URI quote sanitization, exact DB error classification, and live /api/health banners on login/register | `mongodb-mongoose` | verified |
-| 2026-12-20T15:40:31Z | e81f250 | fix | Added MongoDB env var alias fallback (MONGODB_URI, MONGO_URI, MONGODB_URL, MONGO_URL, DATABASE_URL) in db.js and /api/health | `mongodb-mongoose` | verified |
 | 2026-12-20T15:50:45Z | 1d678aa | learn | Learned technique vercel-erofs-mongodb-media-fallback: Bypass Vercel EROFS read-only filesystem via MongoDB MediaAsset fallback | `mongodb-media-fallback` | verified |
 | 2026-12-20T15:50:46Z | 1d678aa | fix | Fixed Vercel EROFS read-only filesystem upload error by adding MediaAsset MongoDB fallback and GET /api/media/[id] | `mongodb-media-fallback` | verified |
 | 2026-12-20T15:56:02Z | 75598ad | fix | Fixed Unauthorized stale-session trap: cleared invalid cookies in /api/auth/me, stopped proxy redirect on auth pages, trimmed JWT_SECRET, and added 401 session recovery in AuthContext | `jwt-auth` | verified |
@@ -20,3 +18,5 @@
 | 2026-12-20T16:57:12Z | 28432e8 | chore | Upgraded ChatWave Call History page with search, pagination, DELETE soft-purge, Socket.IO presence, and light/dark UI | `rolling-ledger-connector` | verified |
 | 2026-12-20T17:13:03Z | 8419b8a | chore | Implemented CallHistory schema, shared service/handlers, /api/call-history & /api/calls CRUD+pagination+search+soft-delete routes, and upgraded /calls UI with white/purple theme, search, skeletons, and live Socket.IO updates | `rolling-ledger-connector` | verified |
 | 2026-12-20T17:41:47Z | 42efd84 | chore | Completed full ChatWave suite: 24h Status system (models/APIs/viewer/creator/privacy/Socket.IO), Contact sync, UploadThing connector, Zustand sidebar tabs + online strip, emoji-picker-react, RHF+Zod auth, and Call History clear+date-grouping | `rolling-ledger-connector` | verified |
+| 2026-12-21T16:04:47Z | 53be9a5 | learn | Learned technique vercel-webrtc-turn-and-ordered-rest-signaling: Fix live Vercel WebRTC audio/video calling across NATs and serverless signaling | `rest-call-signaling-fallback` | verified |
+| 2026-12-21T16:04:48Z | 53be9a5 | chore | Fixed live Vercel WebRTC audio & video calls: health-probe Socket fallback, multi-STUN + dynamic Metered/Cloudflare TURN support, stale-busy auto-expiry, ordered ICE batching, 350ms non-overlapping polling, REST group calls, and explicit media.play() + autoplay unlock | `rolling-ledger-connector` | verified |
