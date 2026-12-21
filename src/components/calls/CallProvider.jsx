@@ -74,9 +74,15 @@ export function CallProvider({ children }) {
   const screenTrackRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pendingIceRef = useRef([]);
+  const iceBatchQueueRef = useRef([]);
+  const iceBatchTimerRef = useRef(null);
+  const sdpDispatchedRef = useRef(false);
+  const iceConfigRef = useRef({ iceServers: DEFAULT_ICE_SERVERS, hasTurn: false, loadedAt: 0 });
   const ringTimeoutRef = useRef(null);
   const iceRestartAttemptedRef = useRef(false);
+  const turnWarningShownRef = useRef(false);
   const groupPeersRef = useRef(new Map());
+  const triggerPollRef = useRef(null);
 
   const callStateRef = useRef(INITIAL_CALL_STATE);
   callStateRef.current = callState;
@@ -105,16 +111,35 @@ export function CallProvider({ children }) {
     }
   }, [selectedAudioOutput]);
 
-  const fetchIceServers = useCallback(async () => {
+  const fetchIceConfig = useCallback(async () => {
+    const cached = iceConfigRef.current;
+    if (cached.loadedAt && Date.now() - cached.loadedAt < 300_000) {
+      return cached;
+    }
     try {
-      const res = await fetch('/api/calls/ice-config', { cache: 'no-store' });
-      if (!res.ok) return DEFAULT_ICE_SERVERS;
+      const res = await fetch('/api/calls/ice-config', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+      if (!res.ok) return iceConfigRef.current;
       const data = await res.json();
-      return data.iceServers?.length ? data.iceServers : DEFAULT_ICE_SERVERS;
+      const next = {
+        iceServers: data.iceServers?.length ? data.iceServers : DEFAULT_ICE_SERVERS,
+        hasTurn: Boolean(data.hasTurn),
+        loadedAt: Date.now(),
+      };
+      iceConfigRef.current = next;
+      return next;
     } catch {
-      return DEFAULT_ICE_SERVERS;
+      return iceConfigRef.current;
     }
   }, []);
+
+  useEffect(() => {
+    if (user?._id) {
+      fetchIceConfig();
+    }
+  }, [user?._id, fetchIceConfig]);
 
   const clearRingTimeout = useCallback(() => {
     if (ringTimeoutRef.current) {
@@ -136,9 +161,17 @@ export function CallProvider({ children }) {
 
   const cleanupOneToOne = useCallback(() => {
     clearRingTimeout();
+    if (iceBatchTimerRef.current) {
+      clearTimeout(iceBatchTimerRef.current);
+      iceBatchTimerRef.current = null;
+    }
+    iceBatchQueueRef.current = [];
+    sdpDispatchedRef.current = false;
+    turnWarningShownRef.current = false;
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
       pcRef.current.ontrack = null;
+      pcRef.current.oniceconnectionstatechange = null;
       pcRef.current.onconnectionstatechange = null;
       pcRef.current.close();
       pcRef.current = null;
@@ -279,10 +312,28 @@ export function CallProvider({ children }) {
     [socket, connected]
   );
 
+  const flushIceBatchQueue = useCallback(
+    async (callId, conversationId, targetUserId) => {
+      if (iceBatchTimerRef.current) {
+        clearTimeout(iceBatchTimerRef.current);
+        iceBatchTimerRef.current = null;
+      }
+      if (!sdpDispatchedRef.current || iceBatchQueueRef.current.length === 0) return;
+      const batch = iceBatchQueueRef.current.splice(0, iceBatchQueueRef.current.length);
+      await emitSignal('call:ice-batch', {
+        callId,
+        conversationId,
+        targetUserId,
+        candidates: batch,
+      });
+    },
+    [emitSignal]
+  );
+
   const createPeerConnection = useCallback(
     async (callId, conversationId, targetUserId, stream) => {
-      const iceServers = await fetchIceServers();
-      const pc = new RTCPeerConnection({ iceServers });
+      const { iceServers, hasTurn } = await fetchIceConfig();
+      const pc = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 8 });
       const remote = new MediaStream();
       remoteStreamRef.current = remote;
       setRemoteStream(remote);
@@ -305,19 +356,26 @@ export function CallProvider({ children }) {
       };
 
       pc.onicecandidate = (event) => {
-        if (event.candidate) {
+        if (!event.candidate) return;
+        if (socket && connected) {
           emitSignal('call:ice-candidate', {
             callId,
             conversationId,
             targetUserId,
             candidate: event.candidate,
           });
+          return;
+        }
+        iceBatchQueueRef.current.push(event.candidate);
+        if (sdpDispatchedRef.current && !iceBatchTimerRef.current) {
+          iceBatchTimerRef.current = setTimeout(() => {
+            flushIceBatchQueue(callId, conversationId, targetUserId);
+          }, 120);
         }
       };
 
-      pc.onconnectionstatechange = async () => {
-        const state = pc.connectionState;
-        if (state === 'connected') {
+      const handleConnState = async (state) => {
+        if (state === 'connected' || state === 'completed') {
           iceRestartAttemptedRef.current = false;
           setCallState((prev) => ({
             ...prev,
@@ -335,7 +393,7 @@ export function CallProvider({ children }) {
               if (typeof pc.restartIce === 'function') pc.restartIce();
               const offer = await pc.createOffer({ iceRestart: true });
               await pc.setLocalDescription(offer);
-              emitSignal('call:offer', {
+              await emitSignal('call:offer', {
                 callId,
                 conversationId,
                 targetUserId,
@@ -344,14 +402,22 @@ export function CallProvider({ children }) {
             } catch {
               // Ignore ICE restart error
             }
+          } else if (state === 'failed' && !hasTurn && !turnWarningShownRef.current) {
+            turnWarningShownRef.current = true;
+            toast.error(
+              'Direct P2P connection failed across networks. Configure TURN_URL or METERED_API_KEY in Vercel env vars.'
+            );
           }
         }
       };
 
+      pc.onconnectionstatechange = () => handleConnState(pc.connectionState);
+      pc.oniceconnectionstatechange = () => handleConnState(pc.iceConnectionState);
+
       pcRef.current = pc;
       return pc;
     },
-    [fetchIceServers, emitSignal]
+    [fetchIceConfig, emitSignal, socket, connected, flushIceBatchQueue]
   );
 
   // --- 1-to-1 Call Actions ---
@@ -372,7 +438,10 @@ export function CallProvider({ children }) {
       );
 
       try {
-        const { stream, actualType } = await acquireMedia(callType);
+        const [{ stream, actualType }] = await Promise.all([
+          acquireMedia(callType),
+          fetchIceConfig(),
+        ]);
         localStreamRef.current = stream;
         setLocalStream(stream);
 
@@ -408,6 +477,8 @@ export function CallProvider({ children }) {
           durationSec: 0,
         });
 
+        triggerPollRef.current?.();
+
         // 45-second unanswered ring timeout -> missed call
         clearRingTimeout();
         ringTimeoutRef.current = setTimeout(() => {
@@ -434,7 +505,10 @@ export function CallProvider({ children }) {
     if (cur.status !== 'incoming') return;
 
     try {
-      const { stream, actualType } = await acquireMedia(cur.callType);
+      const [{ stream, actualType }] = await Promise.all([
+        acquireMedia(cur.callType),
+        fetchIceConfig(),
+      ]);
       localStreamRef.current = stream;
       setLocalStream(stream);
 
@@ -452,6 +526,7 @@ export function CallProvider({ children }) {
         callId: cur.callId,
         conversationId: cur.conversationId,
       });
+      triggerPollRef.current?.();
     } catch (err) {
       toast.error(err?.message || 'Could not access media devices');
       emitSignal('call:reject', {
@@ -670,14 +745,14 @@ export function CallProvider({ children }) {
     });
   }, [emitSignal]);
 
-  // --- Group Call Actions (SFU-compatible) ---
+  // --- Group Call Actions (Socket.IO + Vercel REST fallback) ---
   const createGroupPeer = useCallback(
     async (conversationId, targetUserId, initiator) => {
       if (groupPeersRef.current.has(targetUserId)) {
         return groupPeersRef.current.get(targetUserId);
       }
-      const iceServers = await fetchIceServers();
-      const pc = new RTCPeerConnection({ iceServers });
+      const { iceServers } = await fetchIceConfig();
+      const pc = new RTCPeerConnection({ iceServers, iceCandidatePoolSize: 6 });
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => pc.addTrack(t, localStreamRef.current));
       }
@@ -688,8 +763,8 @@ export function CallProvider({ children }) {
       };
 
       pc.onicecandidate = (event) => {
-        if (event.candidate && socket) {
-          socket.emit('group-call:signal', {
+        if (event.candidate) {
+          emitSignal('group-call:signal', {
             conversationId,
             targetUserId,
             signal: { candidate: event.candidate },
@@ -702,7 +777,7 @@ export function CallProvider({ children }) {
       if (initiator) {
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        socket?.emit('group-call:signal', {
+        await emitSignal('group-call:signal', {
           conversationId,
           targetUserId,
           signal: { sdp: offer },
@@ -710,15 +785,13 @@ export function CallProvider({ children }) {
       }
       return pc;
     },
-    [fetchIceServers, socket]
+    [fetchIceConfig, emitSignal]
   );
 
   const startGroupCall = useCallback(
     async (conversation, callType = 'video') => {
-      if (!socket || !connected) {
-        toast.error(
-          'Group calls require a persistent Socket.IO/SFU server. 1-to-1 audio & video calls work automatically.'
-        );
+      if (!user?._id) {
+        toast.error('Please sign in to start a group call.');
         return;
       }
       if (!conversation?._id || !conversation.isGroup) return;
@@ -728,17 +801,18 @@ export function CallProvider({ children }) {
       }
 
       try {
-        const { stream, actualType } = await acquireMedia(callType);
+        const [{ stream, actualType }] = await Promise.all([
+          acquireMedia(callType),
+          fetchIceConfig(),
+        ]);
         localStreamRef.current = stream;
         setLocalStream(stream);
 
-        const ack = await new Promise((resolve) => {
-          socket.emit(
-            'group-call:create',
-            { conversationId: conversation._id, callType: actualType },
-            resolve
-          );
-        });
+        const ack = await emitSignal(
+          'group-call:create',
+          { conversationId: conversation._id, callType: actualType },
+          true
+        );
 
         if (!ack?.ok) {
           cleanupGroupCall();
@@ -760,6 +834,7 @@ export function CallProvider({ children }) {
           durationSec: 0,
         });
 
+        triggerPollRef.current?.();
         for (const p of ack.participants || []) {
           if (String(p.userId) !== String(user?._id)) {
             createGroupPeer(conversation._id, p.userId, true);
@@ -770,20 +845,25 @@ export function CallProvider({ children }) {
         toast.error(err?.message || 'Microphone/camera access denied.');
       }
     },
-    [socket, connected, acquireMedia, cleanupGroupCall, user?._id, createGroupPeer]
+    [acquireMedia, fetchIceConfig, emitSignal, cleanupGroupCall, user?._id, createGroupPeer]
   );
 
   const joinGroupCall = useCallback(
     async (conversationId, callType = 'video', title = 'Group Call') => {
-      if (!socket || !connected) return;
+      if (!user?._id) return;
       try {
-        const { stream, actualType } = await acquireMedia(callType);
+        const [{ stream, actualType }] = await Promise.all([
+          acquireMedia(callType),
+          fetchIceConfig(),
+        ]);
         localStreamRef.current = stream;
         setLocalStream(stream);
 
-        const ack = await new Promise((resolve) => {
-          socket.emit('group-call:join', { conversationId, callType: actualType }, resolve);
-        });
+        const ack = await emitSignal(
+          'group-call:join',
+          { conversationId, callType: actualType },
+          true
+        );
 
         if (!ack?.ok) {
           cleanupGroupCall();
@@ -805,6 +885,7 @@ export function CallProvider({ children }) {
           durationSec: 0,
         });
 
+        triggerPollRef.current?.();
         for (const p of ack.participants || []) {
           if (String(p.userId) !== String(user?._id)) {
             createGroupPeer(conversationId, p.userId, true);
@@ -815,17 +896,17 @@ export function CallProvider({ children }) {
         toast.error(err?.message || 'Could not join group call');
       }
     },
-    [socket, connected, acquireMedia, cleanupGroupCall, user?._id, createGroupPeer]
+    [user?._id, acquireMedia, fetchIceConfig, emitSignal, cleanupGroupCall, createGroupPeer]
   );
 
   const leaveGroupCall = useCallback(() => {
     const cur = groupCallRef.current;
-    if (socket && cur.active) {
-      socket.emit('group-call:leave', { conversationId: cur.conversationId });
+    if (cur.active) {
+      emitSignal('group-call:leave', { conversationId: cur.conversationId });
     }
     cleanupGroupCall();
     toast.info('Left group call');
-  }, [socket, cleanupGroupCall]);
+  }, [emitSignal, cleanupGroupCall]);
 
   const toggleGroupMute = useCallback(() => {
     const stream = localStreamRef.current;
@@ -836,13 +917,13 @@ export function CallProvider({ children }) {
       t.enabled = nextAudio;
     });
     setGroupCall((prev) => ({ ...prev, audioEnabled: nextAudio }));
-    socket?.emit('group-call:toggle-media', {
+    emitSignal('group-call:toggle-media', {
       conversationId: cur.conversationId,
       audioEnabled: nextAudio,
       videoEnabled: cur.videoEnabled,
       screenSharing: cur.screenSharing,
     });
-  }, [socket]);
+  }, [emitSignal]);
 
   const toggleGroupCamera = useCallback(() => {
     const stream = localStreamRef.current;
@@ -853,13 +934,13 @@ export function CallProvider({ children }) {
       t.enabled = nextVideo;
     });
     setGroupCall((prev) => ({ ...prev, videoEnabled: nextVideo }));
-    socket?.emit('group-call:toggle-media', {
+    emitSignal('group-call:toggle-media', {
       conversationId: cur.conversationId,
       audioEnabled: cur.audioEnabled,
       videoEnabled: nextVideo,
       screenSharing: cur.screenSharing,
     });
-  }, [socket]);
+  }, [emitSignal]);
 
   // --- Socket.IO + REST Fallback Signaling Listeners ---
   useEffect(() => {
@@ -914,12 +995,14 @@ export function CallProvider({ children }) {
         peerUser: acceptedBy || prev.peerUser,
       }));
 
-      emitSignal('call:offer', {
+      await emitSignal('call:offer', {
         callId,
         conversationId,
         targetUserId: targetId,
         sdp: offer,
       });
+      sdpDispatchedRef.current = true;
+      await flushIceBatchQueue(callId, conversationId, targetId);
     };
 
     const onOffer = async ({ callId, conversationId, fromUserId, sdp }) => {
@@ -936,12 +1019,14 @@ export function CallProvider({ children }) {
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
-      emitSignal('call:answer', {
+      await emitSignal('call:answer', {
         callId,
         conversationId,
         targetUserId: fromUserId,
         sdp: answer,
       });
+      sdpDispatchedRef.current = true;
+      await flushIceBatchQueue(callId, conversationId, fromUserId);
     };
 
     const onAnswer = async ({ callId, sdp }) => {
@@ -963,6 +1048,13 @@ export function CallProvider({ children }) {
         }
       } else {
         pendingIceRef.current.push(candidate);
+      }
+    };
+
+    const onIceBatch = async ({ callId, candidates }) => {
+      if (!Array.isArray(candidates)) return;
+      for (const candidate of candidates) {
+        await onIceCandidate({ callId, candidate });
       }
     };
 
@@ -999,24 +1091,7 @@ export function CallProvider({ children }) {
       }));
     };
 
-    signalDispatcherRef.current = {
-      'call:invite': onInvite,
-      'call:ringing': onRinging,
-      'call:accept': onAccept,
-      'call:offer': onOffer,
-      'call:answer': onAnswer,
-      'call:ice-candidate': onIceCandidate,
-      'call:reject': onReject,
-      'call:busy': onBusy,
-      'call:missed': onMissed,
-      'call:end': onEnd,
-      'call:toggle-media': onMediaUpdated,
-      'call:media-updated': onMediaUpdated,
-    };
-
-    if (!socket) return undefined;
-
-    // Group call events (over Socket.IO)
+    // Group call events (shared between Socket.IO & Vercel REST polling)
     const onGroupInvite = ({ conversationId, callType, caller }) => {
       if (groupCallRef.current.active || callStateRef.current.status !== 'idle') return;
       toast.info(`${caller?.name || 'Someone'} started a group ${callType} call`, {
@@ -1056,7 +1131,7 @@ export function CallProvider({ children }) {
         if (signal.sdp.type === 'offer') {
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
-          socket.emit('group-call:signal', {
+          await emitSignal('group-call:signal', {
             conversationId,
             targetUserId: fromUserId,
             signal: { sdp: answer },
@@ -1070,6 +1145,27 @@ export function CallProvider({ children }) {
         }
       }
     };
+
+    signalDispatcherRef.current = {
+      'call:invite': onInvite,
+      'call:ringing': onRinging,
+      'call:accept': onAccept,
+      'call:offer': onOffer,
+      'call:answer': onAnswer,
+      'call:ice-candidate': onIceCandidate,
+      'call:ice-batch': onIceBatch,
+      'call:reject': onReject,
+      'call:busy': onBusy,
+      'call:missed': onMissed,
+      'call:end': onEnd,
+      'call:toggle-media': onMediaUpdated,
+      'call:media-updated': onMediaUpdated,
+      'group-call:invite': onGroupInvite,
+      'group-call:participants': onGroupParticipants,
+      'group-call:signal': onGroupSignal,
+    };
+
+    if (!socket) return undefined;
 
     socket.on('call:invite', onInvite);
     socket.on('call:ringing', onRinging);
@@ -1109,40 +1205,70 @@ export function CallProvider({ children }) {
     emitSignal,
     clearRingTimeout,
     createPeerConnection,
+    flushIceBatchQueue,
     flushPendingIce,
     cleanupOneToOne,
     joinGroupCall,
     createGroupPeer,
   ]);
 
-  // REST Signaling Polling Fallback when Socket.IO is unavailable (e.g., Vercel serverless)
+  // Adaptive non-overlapping REST Signaling Polling Fallback when Socket.IO is unavailable (Vercel)
   useEffect(() => {
-    if (!user?._id || connected) return undefined;
+    if (!user?._id || connected) {
+      triggerPollRef.current = null;
+      return undefined;
+    }
     let active = true;
-    const poll = async () => {
+    let timerId = null;
+    let inFlight = false;
+
+    const scheduleNext = () => {
       if (!active) return;
+      const inActiveCall =
+        callStateRef.current.status !== 'idle' || groupCallRef.current.active;
+      const delayMs = inActiveCall ? 350 : 2000;
+      timerId = setTimeout(runPoll, delayMs);
+    };
+
+    const runPoll = async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
       try {
         const res = await fetch('/api/calls/signal', {
           cache: 'no-store',
           credentials: 'same-origin',
         });
-        if (!res.ok) return;
-        const data = await res.json();
-        for (const sig of data.signals || []) {
-          const handler = signalDispatcherRef.current[sig.event];
-          if (typeof handler === 'function') {
-            await handler(sig.payload);
+        if (res.ok) {
+          const data = await res.json();
+          for (const sig of data.signals || []) {
+            const handler = signalDispatcherRef.current[sig.event];
+            if (typeof handler === 'function') {
+              await handler(sig.payload);
+            }
           }
         }
       } catch {
-        // Ignore transient network poll errors
+        // Ignore transient poll errors
+      } finally {
+        inFlight = false;
+        scheduleNext();
       }
     };
 
-    const timer = setInterval(poll, 1200);
+    triggerPollRef.current = () => {
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      runPoll();
+    };
+
+    runPoll();
+
     return () => {
       active = false;
-      clearInterval(timer);
+      triggerPollRef.current = null;
+      if (timerId) clearTimeout(timerId);
     };
   }, [user?._id, connected]);
 

@@ -13,8 +13,12 @@ export default function LocalVideo({
   const videoRef = useRef(null);
 
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream;
+    const el = videoRef.current;
+    if (el && stream) {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      el.play().catch(() => {});
     }
   }, [stream]);
 
@@ -25,6 +29,7 @@ export default function LocalVideo({
         autoPlay
         muted
         playsInline
+        onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
         className={`h-full w-full object-cover ${screenSharing ? '' : '-scale-x-100'} ${
           videoEnabled || screenSharing ? 'opacity-100' : 'opacity-0'
         }`}

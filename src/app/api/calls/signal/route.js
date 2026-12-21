@@ -1,10 +1,10 @@
-import { NextResponse } from 'next/server';
-import { connection } from 'next/server';
+import { NextResponse, connection } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import Call from '@/models/Call';
 import CallSignal from '@/models/CallSignal';
 import Notification from '@/models/Notification';
+import { resolveGroupCallTopology } from '@/lib/connectors/sfuAdapter';
 import { createAndPersistMessage, ensureParticipant } from '@/services/chatService';
 import { syncCallToHistory } from '@/services/callHistoryService';
 import { isValidObjectId } from '@/lib/utils';
@@ -26,12 +26,18 @@ export async function GET(request) {
   if (!me) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   await connectDB();
+
+  const inviteCutoff = new Date(Date.now() - 45_000);
   const signals = await CallSignal.find({
     toUserId: me._id,
     consumedBy: { $ne: me._id },
+    $or: [
+      { event: { $nin: ['call:invite', 'group-call:invite'] } },
+      { createdAt: { $gte: inviteCutoff } },
+    ],
   })
-    .sort({ createdAt: 1 })
-    .limit(50)
+    .sort({ createdAt: 1, _id: 1 })
+    .limit(60)
     .lean();
 
   if (signals.length > 0) {
@@ -80,17 +86,35 @@ export async function POST(request) {
       avatar: me.avatar || '',
     };
 
+    // --- 1-to-1 Call Invite ---
     if (event === 'call:invite') {
       const mode = payload.callType === 'video' ? 'video' : 'audio';
       const receiverId = !conv.isGroup ? otherParticipants[0] || null : null;
 
-      // Check if receiver has an active call in the last 90 seconds
+      // Auto-expire stale unanswered calls older than 45s or caller's own abandoned pending calls
+      const staleCutoff = new Date(Date.now() - 45_000);
+      await Call.updateMany(
+        {
+          $or: [
+            { callStatus: { $in: ['initiated', 'ringing'] }, startedAt: { $lt: staleCutoff } },
+            { callerId: me._id, callStatus: { $in: ['initiated', 'ringing'] } },
+          ],
+        },
+        { $set: { callStatus: 'missed', missedCall: true, endedAt: new Date() } }
+      ).catch(() => {});
+
       if (receiverId) {
-        const recentCutoff = new Date(Date.now() - 90_000);
+        const activeCutoff = new Date(Date.now() - 30_000);
         const busyCall = await Call.findOne({
           $or: [{ callerId: receiverId }, { receiverId }],
-          callStatus: { $in: ['initiated', 'ringing', 'connected'] },
-          startedAt: { $gte: recentCutoff },
+          $and: [
+            {
+              $or: [
+                { callStatus: 'connected', updatedAt: { $gte: new Date(Date.now() - 300_000) } },
+                { callStatus: 'ringing', startedAt: { $gte: activeCutoff } },
+              ],
+            },
+          ],
         }).lean();
 
         if (busyCall) {
@@ -148,6 +172,211 @@ export async function POST(request) {
       return NextResponse.json({ ok: true, callId, callType: mode });
     }
 
+    // --- Group Calling over REST fallback ---
+    if (event === 'group-call:create' || event === 'group-call:join') {
+      if (!conv.isGroup) {
+        return NextResponse.json({ ok: false, error: 'Valid group conversation required' }, { status: 400 });
+      }
+      const mode = payload.callType === 'video' ? 'video' : 'audio';
+      const activeWindow = new Date(Date.now() - 3600_000);
+      let call = await Call.findOne({
+        conversationId,
+        isGroupCall: true,
+        callStatus: 'connected',
+        startedAt: { $gte: activeWindow },
+      });
+
+      const peerEntry = {
+        userId: me._id,
+        name: me.name,
+        avatar: me.avatar || '',
+        audioEnabled: true,
+        videoEnabled: mode === 'video',
+        screenSharing: false,
+      };
+
+      const isNewRoom = !call;
+      if (!call) {
+        if (event === 'group-call:join') {
+          return NextResponse.json({ ok: false, error: 'No active group call to join.' });
+        }
+        call = await Call.create({
+          callerId: me._id,
+          conversationId,
+          participants,
+          activePeers: [peerEntry],
+          isGroupCall: true,
+          sfuRoomId: `sfu-conv-${conversationId}`,
+          callType: mode,
+          callStatus: 'connected',
+          startedAt: new Date(),
+          answeredAt: new Date(),
+        });
+        await syncCallToHistory(call).catch(() => {});
+      } else {
+        const exists = (call.activePeers || []).some((p) => String(p.userId) === me._id);
+        if (!exists) {
+          call.activePeers.push(peerEntry);
+          await call.save();
+        }
+      }
+
+      const callId = String(call._id);
+      const peersList = (call.activePeers || []).map((p) => ({
+        userId: p.userId,
+        name: p.name,
+        avatar: p.avatar,
+        audioEnabled: p.audioEnabled,
+        videoEnabled: p.videoEnabled,
+        screenSharing: p.screenSharing,
+      }));
+
+      if (isNewRoom && otherParticipants.length > 0) {
+        await CallSignal.insertMany(
+          otherParticipants.map((pid) => ({
+            callId,
+            conversationId,
+            fromUserId: me._id,
+            toUserId: pid,
+            event: 'group-call:invite',
+            payload: { callId, conversationId, callType: mode, caller: safeCaller },
+          }))
+        );
+      } else if (otherParticipants.length > 0) {
+        await CallSignal.insertMany(
+          otherParticipants.map((pid) => ({
+            callId,
+            conversationId,
+            fromUserId: me._id,
+            toUserId: pid,
+            event: 'group-call:participants',
+            payload: { callId, conversationId, participants: peersList },
+          }))
+        );
+      }
+
+      const topology = resolveGroupCallTopology({
+        conversationId,
+        callId,
+        participantCount: participants.length,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        callId,
+        topology,
+        participants: peersList,
+      });
+    }
+
+    if (event === 'group-call:leave') {
+      const call = await Call.findOne({
+        conversationId,
+        isGroupCall: true,
+        callStatus: 'connected',
+      }).sort({ startedAt: -1 });
+
+      if (!call) return NextResponse.json({ ok: true });
+
+      call.activePeers = (call.activePeers || []).filter((p) => String(p.userId) !== me._id);
+      if (call.activePeers.length === 0) {
+        const durationSec = Math.max(1, Math.round((Date.now() - call.startedAt.getTime()) / 1000));
+        call.callStatus = 'ended';
+        call.endedAt = new Date();
+        call.duration = durationSec;
+        await call.save();
+        await syncCallToHistory(call).catch(() => {});
+        await createAndPersistMessage({
+          conversationId,
+          senderId: me._id,
+          type: 'call',
+          content: `Group ${call.callType} call · ${formatDurationText(Date.now() - call.startedAt.getTime())}`,
+        }).catch(() => {});
+      } else {
+        await call.save();
+        await CallSignal.insertMany(
+          otherParticipants.map((pid) => ({
+            callId: call._id,
+            conversationId,
+            fromUserId: me._id,
+            toUserId: pid,
+            event: 'group-call:participants',
+            payload: {
+              callId: String(call._id),
+              conversationId,
+              participants: call.activePeers,
+            },
+          }))
+        );
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (event === 'group-call:toggle-media') {
+      const call = await Call.findOne({
+        conversationId,
+        isGroupCall: true,
+        callStatus: 'connected',
+      }).sort({ startedAt: -1 });
+      if (!call) return NextResponse.json({ ok: true });
+
+      const peer = (call.activePeers || []).find((p) => String(p.userId) === me._id);
+      if (peer) {
+        peer.audioEnabled = Boolean(payload.audioEnabled);
+        peer.videoEnabled = Boolean(payload.videoEnabled);
+        peer.screenSharing = Boolean(payload.screenSharing);
+        await call.save();
+      }
+      if (otherParticipants.length > 0) {
+        await CallSignal.insertMany(
+          otherParticipants.map((pid) => ({
+            callId: call._id,
+            conversationId,
+            fromUserId: me._id,
+            toUserId: pid,
+            event: 'group-call:participants',
+            payload: {
+              callId: String(call._id),
+              conversationId,
+              participants: call.activePeers || [],
+            },
+          }))
+        );
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (event === 'group-call:signal') {
+      const targetUserId = String(payload.targetUserId || '');
+      if (!isValidObjectId(targetUserId) || !participants.includes(targetUserId)) {
+        return NextResponse.json({ ok: false, error: 'Invalid targetUserId' }, { status: 400 });
+      }
+      const call = await Call.findOne({
+        conversationId,
+        isGroupCall: true,
+        callStatus: 'connected',
+      })
+        .sort({ startedAt: -1 })
+        .select('_id')
+        .lean();
+      if (!call) return NextResponse.json({ ok: false, error: 'No active group call' });
+
+      await CallSignal.create({
+        callId: call._id,
+        conversationId,
+        fromUserId: me._id,
+        toUserId: targetUserId,
+        event: 'group-call:signal',
+        payload: {
+          conversationId,
+          fromUserId: me._id,
+          signal: payload.signal,
+        },
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    // --- Existing 1-to-1 Call Events ---
     const callId = String(payload.callId || '');
     if (!isValidObjectId(callId)) {
       return NextResponse.json({ ok: false, error: 'Valid callId required' }, { status: 400 });
@@ -164,9 +393,11 @@ export async function POST(request) {
       : callParticipants.filter((pid) => pid !== me._id);
 
     if (event === 'call:ringing') {
-      call.callStatus = 'ringing';
-      await call.save();
-      await syncCallToHistory(call).catch(() => {});
+      if (call.callStatus === 'initiated') {
+        call.callStatus = 'ringing';
+        await call.save();
+        await syncCallToHistory(call).catch(() => {});
+      }
       await CallSignal.create({
         callId,
         conversationId,
@@ -317,7 +548,13 @@ export async function POST(request) {
       return NextResponse.json({ ok: true });
     }
 
-    if (event === 'call:offer' || event === 'call:answer' || event === 'call:ice-candidate' || event === 'call:toggle-media') {
+    if (
+      event === 'call:offer' ||
+      event === 'call:answer' ||
+      event === 'call:ice-candidate' ||
+      event === 'call:ice-batch' ||
+      event === 'call:toggle-media'
+    ) {
       const forwardedPayload =
         event === 'call:toggle-media'
           ? {
@@ -335,6 +572,7 @@ export async function POST(request) {
               callType: call.callType,
               ...(payload.sdp ? { sdp: payload.sdp } : {}),
               ...(payload.candidate ? { candidate: payload.candidate } : {}),
+              ...(Array.isArray(payload.candidates) ? { candidates: payload.candidates } : {}),
             };
 
       await CallSignal.insertMany(
@@ -343,7 +581,7 @@ export async function POST(request) {
           conversationId,
           fromUserId: me._id,
           toUserId: pid,
-          event: event === 'call:toggle-media' ? 'call:toggle-media' : event,
+          event,
           payload: forwardedPayload,
         }))
       );

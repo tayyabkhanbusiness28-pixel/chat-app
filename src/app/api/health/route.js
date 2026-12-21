@@ -14,10 +14,20 @@ export async function GET() {
     dbError = describeDatabaseError(err);
   }
 
+  const socketAvailable = Boolean(globalThis.__chatwaveIO);
+  const turnConfigured = Boolean(
+    process.env.TURN_URL ||
+      (process.env.METERED_DOMAIN && process.env.METERED_API_KEY) ||
+      (process.env.CLOUDFLARE_TURN_TOKEN_ID && process.env.CLOUDFLARE_TURN_API_TOKEN)
+  );
+
   return NextResponse.json(
     {
       ok: dbConnected,
       dbConnected,
+      socketAvailable,
+      realtimeMode: socketAvailable ? 'socketio' : 'rest-polling',
+      turnConfigured,
       envConfigured: {
         mongodbUri: Boolean(getConfiguredMongoUri()),
         jwtSecret: Boolean(process.env.JWT_SECRET),
@@ -26,6 +36,7 @@ export async function GET() {
             process.env.CLOUDINARY_API_KEY &&
             process.env.CLOUDINARY_API_SECRET
         ),
+        turn: turnConfigured,
       },
       ...(dbError ? { dbError } : {}),
       timestamp: new Date().toISOString(),

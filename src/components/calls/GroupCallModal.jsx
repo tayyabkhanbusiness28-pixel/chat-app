@@ -9,9 +9,12 @@ import CallTimer from './CallTimer';
 
 function ParticipantTile({ participant, stream, isSelf = false }) {
   const videoRef = useRef(null);
+  const displayUser = participant.user || participant;
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream;
+    const el = videoRef.current;
+    if (el && stream) {
+      if (el.srcObject !== stream) el.srcObject = stream;
+      el.play().catch(() => {});
     }
   }, [stream]);
 
@@ -33,7 +36,7 @@ function ParticipantTile({ participant, stream, isSelf = false }) {
       />
       {!showVideo && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
-          <Avatar src={participant.user?.avatar} name={participant.user?.name} size="lg" />
+          <Avatar src={displayUser?.avatar} name={displayUser?.name} size="lg" />
           <span className="text-xs font-medium text-ink-muted">
             {participant.videoEnabled ? 'Audio / connecting...' : 'Camera off'}
           </span>
@@ -42,7 +45,7 @@ function ParticipantTile({ participant, stream, isSelf = false }) {
 
       <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
         <span className="truncate rounded-lg bg-black/60 px-2 py-0.5 text-xs font-medium text-white">
-          {participant.user?.name || 'Member'} {isSelf ? '(You)' : ''}
+          {displayUser?.name || 'Member'} {isSelf ? '(You)' : ''}
         </span>
         <div className="flex items-center gap-1">
           {participant.screenSharing && (

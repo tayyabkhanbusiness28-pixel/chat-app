@@ -21,6 +21,16 @@ const callSchema = new mongoose.Schema(
       index: true,
     },
     participants: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true }],
+    activePeers: [
+      {
+        userId: { type: String, required: true },
+        name: { type: String, default: '' },
+        avatar: { type: String, default: '' },
+        audioEnabled: { type: Boolean, default: true },
+        videoEnabled: { type: Boolean, default: true },
+        screenSharing: { type: Boolean, default: false },
+      },
+    ],
     isGroupCall: { type: Boolean, default: false },
     sfuRoomId: { type: String, default: '' },
     callType: {

@@ -1,23 +1,57 @@
 'use client';
 
-import { forwardRef, useEffect } from 'react';
-import { MicOff, VideoOff } from 'lucide-react';
+import { forwardRef, useCallback, useEffect, useState } from 'react';
+import { MicOff, Volume2, VideoOff } from 'lucide-react';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 
 const RemoteVideo = forwardRef(function RemoteVideo(
   { stream, peerUser, status = 'connected', peerMedia = {} },
   ref
 ) {
-  useEffect(() => {
-    if (ref && typeof ref !== 'function' && ref.current && stream) {
-      ref.current.srcObject = stream;
-    }
-  }, [ref, stream]);
+  const [hasLiveVideoTrack, setHasLiveVideoTrack] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
-  const hasLiveVideoTrack = Boolean(
-    stream && stream.getVideoTracks().some((t) => t.readyState === 'live')
-  );
+  const attemptPlay = useCallback(() => {
+    const el = ref && typeof ref !== 'function' ? ref.current : null;
+    if (!el || !el.srcObject) return;
+    el.play()
+      .then(() => setAutoplayBlocked(false))
+      .catch((err) => {
+        if (err?.name === 'NotAllowedError') {
+          setAutoplayBlocked(true);
+        }
+      });
+  }, [ref]);
+
+  useEffect(() => {
+    const syncTrackState = () => {
+      const live = Boolean(
+        stream && stream.getVideoTracks().some((t) => t.readyState === 'live')
+      );
+      setHasLiveVideoTrack(live);
+    };
+
+    syncTrackState();
+
+    const el = ref && typeof ref !== 'function' ? ref.current : null;
+    if (el && stream) {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      attemptPlay();
+    }
+
+    if (!stream) return undefined;
+    stream.addEventListener('addtrack', syncTrackState);
+    stream.addEventListener('removetrack', syncTrackState);
+    return () => {
+      stream.removeEventListener('addtrack', syncTrackState);
+      stream.removeEventListener('removetrack', syncTrackState);
+    };
+  }, [ref, stream, attemptPlay]);
+
   const showAvatar = !hasLiveVideoTrack || peerMedia.videoEnabled === false;
 
   return (
@@ -26,6 +60,7 @@ const RemoteVideo = forwardRef(function RemoteVideo(
         ref={ref}
         autoPlay
         playsInline
+        onLoadedMetadata={attemptPlay}
         className={`h-full w-full object-cover ${showAvatar ? 'opacity-0' : 'opacity-100'}`}
       />
 
@@ -44,6 +79,14 @@ const RemoteVideo = forwardRef(function RemoteVideo(
                 : 'Connecting video stream...'}
             </p>
           </div>
+        </div>
+      )}
+
+      {autoplayBlocked && (
+        <div className="absolute inset-x-0 top-16 z-30 flex justify-center">
+          <Button size="sm" onClick={attemptPlay} className="shadow-lg">
+            <Volume2 className="h-4 w-4" /> Tap to Enable Audio &amp; Video
+          </Button>
         </div>
       )}
 

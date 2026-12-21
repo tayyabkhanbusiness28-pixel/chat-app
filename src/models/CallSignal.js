@@ -22,15 +22,19 @@ const callSignalSchema = new mongoose.Schema(
         'call:offer',
         'call:answer',
         'call:ice-candidate',
+        'call:ice-batch',
         'call:toggle-media',
         'call:missed',
         'call:busy',
         'call:end',
+        'group-call:invite',
+        'group-call:participants',
+        'group-call:signal',
       ],
     },
     payload: { type: mongoose.Schema.Types.Mixed, default: {} },
     consumedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-    createdAt: { type: Date, default: Date.now, expires: 120 }, // Auto-TTL cleanup after 2 min
+    createdAt: { type: Date, default: Date.now, expires: 120 },
   },
   { versionKey: false }
 );

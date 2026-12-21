@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { Phone } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Phone, Volume2 } from 'lucide-react';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import CallControls from './CallControls';
 import CallTimer from './CallTimer';
 
@@ -17,12 +18,34 @@ export default function ActiveAudioCall({
   onEnd,
 }) {
   const audioRef = useRef(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+
+  const attemptAudioPlay = useCallback(() => {
+    const el = audioRef.current;
+    if (!el || !el.srcObject) return;
+    el.play()
+      .then(() => setAutoplayBlocked(false))
+      .catch((err) => {
+        if (err?.name === 'NotAllowedError') {
+          setAutoplayBlocked(true);
+        }
+      });
+  }, []);
 
   useEffect(() => {
-    if (audioRef.current && remoteStream) {
-      audioRef.current.srcObject = remoteStream;
+    const el = audioRef.current;
+    if (el && remoteStream) {
+      if (el.srcObject !== remoteStream) {
+        el.srcObject = remoteStream;
+      }
+      attemptAudioPlay();
     }
-  }, [remoteStream]);
+    if (!remoteStream) return undefined;
+    remoteStream.addEventListener('addtrack', attemptAudioPlay);
+    return () => {
+      remoteStream.removeEventListener('addtrack', attemptAudioPlay);
+    };
+  }, [remoteStream, attemptAudioPlay]);
 
   useEffect(() => {
     const el = audioRef.current;
@@ -45,7 +68,7 @@ export default function ActiveAudioCall({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+      <audio ref={audioRef} autoPlay playsInline onLoadedMetadata={attemptAudioPlay} className="hidden" />
 
       <div className="flex w-full max-w-md flex-col items-center rounded-3xl border border-border-subtle bg-surface-1 p-8 text-center shadow-2xl">
         <div className="flex w-full items-center justify-between">
@@ -78,6 +101,14 @@ export default function ActiveAudioCall({
           <CallTimer seconds={callState.durationSec} statusLabel={statusLabel} className="text-sm" />
         </div>
 
+        {autoplayBlocked && (
+          <div className="mt-4">
+            <Button size="sm" onClick={attemptAudioPlay}>
+              <Volume2 className="h-4 w-4" /> Tap to Enable Call Audio
+            </Button>
+          </div>
+        )}
+
         {/* Animated Audio Waves */}
         <div className="my-6 flex h-8 items-end justify-center gap-1.5">
           {[14, 24, 30, 20, 28, 16, 22].map((heightPx, idx) => (
@@ -88,7 +119,7 @@ export default function ActiveAudioCall({
                 animationDelay: `${idx * 110}ms`,
               }}
               className={`w-1.5 rounded-full bg-accent-secondary transition-all ${
-                isConnected ? 'animate-pulse opacity-90' : 'opacity-30'
+                isConnected ? 'animate-pulse' : 'opacity-40'
               }`}
             />
           ))}
